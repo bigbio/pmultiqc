@@ -270,6 +270,7 @@ class MzMLReader(BaseParser):
         ms1_bpc = {k: v for k, v in ms1_bpc.items() if v is not None}
         ms1_peaks = {k: v for k, v in ms1_peaks.items() if v is not None}
         ms1_general_stats = {k: v for k, v in ms1_general_stats.items() if v is not None}
+        current_sum_by_run = {k: v for k, v in current_sum_by_run.items() if v is not None}
 
         self.ms1_tic = ms1_tic
         self.ms1_bpc = ms1_bpc

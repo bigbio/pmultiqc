@@ -174,7 +174,9 @@ class MsInfoReader(BaseParser):
             k: v for k, v in ms1_general_stats.items() if v is not None
         }
 
-        self.current_sum_by_run = current_sum_by_run
+        self.current_sum_by_run = {
+            k: v for k, v in current_sum_by_run.items() if v is not None
+        }
 
         self.long_trends = trends_data
 
