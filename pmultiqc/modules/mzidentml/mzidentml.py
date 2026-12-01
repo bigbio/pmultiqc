@@ -227,31 +227,42 @@ class MzIdentMLModule(BasePMultiqcModule):
                 )
             else:
                 self.log.warning("Skipping 'Peak Intensity Distribution' plot: no spectrum data.")
-        else:
+        elif self.ms_paths:
             draw_precursor_charge_distribution(
                 self.sub_sections["ms2"],
                 charge_plot=self.mzml_charge_plot,
                 ms_info=self.ms_info
             )
 
-            draw_peaks_per_ms2(
-                self.sub_sections["ms2"],
-                self.mzml_peaks_ms2_plot,
-                self.ms_info
-            )
+            if self.mzml_peaks_ms2_plot and self.ms_info and self.ms_info.get("peaks_per_ms2"):
+                draw_peaks_per_ms2(
+                    self.sub_sections["ms2"],
+                    self.mzml_peaks_ms2_plot,
+                    self.ms_info
+                )
+            else:
+                self.log.warning("Skipping 'Peaks per MS2' plot: no spectrum data.")
 
-            draw_peak_intensity_distribution(
-                self.sub_sections["ms2"],
-                self.mzml_peak_distribution_plot,
-                self.ms_info
-            )
+            if (
+                self.mzml_peak_distribution_plot
+                and self.ms_info
+                and self.ms_info.get("peak_distribution")
+            ):
+                draw_peak_intensity_distribution(
+                    self.sub_sections["ms2"],
+                    self.mzml_peak_distribution_plot,
+                    self.ms_info
+                )
+            else:
+                self.log.warning("Skipping 'Peak Intensity Distribution' plot: no spectrum data.")
 
-        draw_oversampling(
-            self.sub_sections["ms2"],
-            self.oversampling,
-            self.oversampling_plot.dict["cats"],
-            ""
-        )
+        if self.oversampling_plot:
+            draw_oversampling(
+                self.sub_sections["ms2"],
+                self.oversampling,
+                self.oversampling_plot.dict["cats"],
+                ""
+            )
 
         if self.long_trends:
             draw_long_trends(
