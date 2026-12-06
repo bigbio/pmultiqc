@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from multiqc import config
 from multiqc.plots import table
-from pyteomics import mzid, mgf
+from pyteomics import mgf
 
 from pmultiqc.modules.common.mzidentml_utils import (
     get_mzidentml_mzml_df,
@@ -75,6 +75,7 @@ class MzIdentMLModule(BasePMultiqcModule):
         self.mzml_peak_distribution_plot = None
         self.section_group_dict = None
         self.mzid_paths = []
+        self.mzid_enzymes: list[str] = []
         self.ms_without_psm = None
         self.mzid_peptide_map = None
         self.mgf_paths = None
@@ -352,20 +353,14 @@ class MzIdentMLModule(BasePMultiqcModule):
         global_peps = psm[["PeptideSequence", "Modifications"]].drop_duplicates()
         global_peps_count = len(global_peps)
 
-        enzyme_list = list()
-        for mzid_path in self.mzid_paths:
-            try:
-                enzyme_iter = mzid.MzIdentML(mzid_path).iterfind("Enzyme")
-                enzyme = next(enzyme_iter).get("EnzymeName", None)
-                if enzyme:
-                    enzyme_name = next(iter(enzyme.keys()))
-                else:
-                    enzyme_name = "Trypsin"
-                enzyme_list.append(enzyme_name)
-            except StopIteration:
-                enzyme_list.append("Trypsin")
+        if self.mzid_enzymes:
+            enzyme_list = list(set(self.mzid_enzymes))
+        else:
+            from pmultiqc.modules.common.ms.mzid import extract_first_enzyme
 
-        enzyme_list = list(set(enzyme_list))
+            enzyme_list = list(
+                {extract_first_enzyme(mzid_path) or "Trypsin" for mzid_path in self.mzid_paths}
+            )
         enzyme = enzyme_list[0] if len(enzyme_list) == 1 else "Trypsin"
         if not psm.empty:
             psm["missed_cleavages"] = psm.apply(
@@ -558,64 +553,92 @@ class MzIdentMLModule(BasePMultiqcModule):
         heatmap_charge = dict()
         mgf_rtinseconds = {"spectrumID": [], "title": [], "filename": [], "retention_time": []}
 
+        ms_with_psm_set = set(self.ms_with_psm)
         for m in self.mgf_paths:
             self.log.info("{}: Parsing MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m))
-            mgf_data = mgf.MGF(m)
+            m_name = file_prefix(m)
             self.log.info(
                 "{}: Done parsing MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m)
             )
-            m = file_prefix(m)
             self.log.info(
-                "{}: Aggregating MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m)
+                "{}: Aggregating MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m_name)
             )
 
             charge_2 = 0
             ms2_number = 0
-            for i, spectrum in enumerate(mgf_data):
+            file_has_psm = m_name in ms_with_psm_set
+            identified_set = set(self.identified_spectrum.get(m_name, [])) if file_has_psm else set()
 
-                charge_state = 0
-                charge_list = spectrum.get("params", {}).get("charge", [])
-                if charge_list:
-                    charge_state = int(charge_list[0])
-                    ms2_number += 1
+            charge_identified: list[int] = []
+            bpi_identified: list[float] = []
+            peaks_identified: list[int] = []
+            charge_unidentified: list[int] = []
+            bpi_unidentified: list[float] = []
+            peaks_unidentified: list[int] = []
 
-                if charge_state == 2:
-                    charge_2 += 1
+            with mgf.MGF(m) as mgf_data:
+                for i, spectrum in enumerate(mgf_data):
+                    params = spectrum.get("params", {})
 
-                peak_per_ms2 = len(spectrum["m/z array"])
-                base_peak_intensity = (
-                    max(spectrum["intensity array"])
-                    if len(spectrum["intensity array"]) > 0
-                    else None
-                )
+                    charge_state = 0
+                    charge_list = params.get("charge", [])
+                    if charge_list:
+                        charge_state = int(charge_list[0])
+                        ms2_number += 1
 
-                raw_title = spectrum.get("params", {}).get("title", [])
-                mgf_rtinseconds["title"].append(raw_title)
-                title = get_spectrum_id(raw_title, i)
-                mgf_rtinseconds["spectrumID"].append(title)
-                mgf_rtinseconds["filename"].append(m)
+                    if charge_state == 2:
+                        charge_2 += 1
 
-                rtinseconds = float(spectrum.get("params", {}).get("rtinseconds", None))
-                mgf_rtinseconds["retention_time"].append(rtinseconds)
+                    intensity_array = spectrum["intensity array"]
+                    peak_per_ms2 = len(spectrum["m/z array"])
+                    base_peak_intensity = (
+                        float(np.max(intensity_array)) if len(intensity_array) > 0 else None
+                    )
 
-                if m in self.ms_with_psm:
-                    if title in self.identified_spectrum[m]:
-                        self.mgf_charge_plot.add_value(charge_state)
-                        self.mgf_peak_distribution_plot.add_value(base_peak_intensity)
-                        self.mgf_peaks_ms2_plot.add_value(peak_per_ms2)
+                    raw_title = params.get("title", [])
+                    mgf_rtinseconds["title"].append(raw_title)
+                    title = get_spectrum_id(raw_title, i)
+                    mgf_rtinseconds["spectrumID"].append(title)
+                    mgf_rtinseconds["filename"].append(m_name)
+
+                    rtinseconds = float(params.get("rtinseconds", None))
+                    mgf_rtinseconds["retention_time"].append(rtinseconds)
+
+                    if file_has_psm:
+                        if title in identified_set:
+                            charge_identified.append(charge_state)
+                            if base_peak_intensity is not None:
+                                bpi_identified.append(base_peak_intensity)
+                            peaks_identified.append(peak_per_ms2)
+                        else:
+                            charge_unidentified.append(charge_state)
+                            if base_peak_intensity is not None:
+                                bpi_unidentified.append(base_peak_intensity)
+                            peaks_unidentified.append(peak_per_ms2)
                     else:
-                        self.mgf_charge_plot_1.add_value(charge_state)
-                        self.mgf_peak_distribution_plot_1.add_value(base_peak_intensity)
-                        self.mgf_peaks_ms2_plot_1.add_value(peak_per_ms2)
-                else:
-                    if m not in self.ms_without_psm:
-                        self.ms_without_psm.append(m)
+                        if isinstance(self.ms_without_psm, set):
+                            self.ms_without_psm.add(m_name)
+                        elif m_name not in self.ms_without_psm:
+                            self.ms_without_psm.append(m_name)
 
-            heatmap_charge[m] = charge_2 / ms2_number if ms2_number > 0 else 0
+            if charge_identified:
+                self.mgf_charge_plot.add_values_batch(charge_identified)
+            if bpi_identified:
+                self.mgf_peak_distribution_plot.add_values_batch(bpi_identified)
+            if peaks_identified:
+                self.mgf_peaks_ms2_plot.add_values_batch(peaks_identified)
+            if charge_unidentified:
+                self.mgf_charge_plot_1.add_values_batch(charge_unidentified)
+            if bpi_unidentified:
+                self.mgf_peak_distribution_plot_1.add_values_batch(bpi_unidentified)
+            if peaks_unidentified:
+                self.mgf_peaks_ms2_plot_1.add_values_batch(peaks_unidentified)
+
+            heatmap_charge[m_name] = charge_2 / ms2_number if ms2_number > 0 else 0
             self.total_ms2_spectra = self.total_ms2_spectra + ms2_number
             self.log.info(
                 "{}: Done aggregating MGF file {}...".format(
-                    datetime.now().strftime("%H:%M:%S"), m
+                    datetime.now().strftime("%H:%M:%S"), m_name
                 )
             )
 
@@ -666,6 +689,7 @@ class MzIdentMLModule(BasePMultiqcModule):
 
         mzid_reader = MzidReader(self.mzid_paths)
         mzid_reader.parse()
+        self.mzid_enzymes = mzid_reader.enzymes
         mzid_table = mzid_reader.filtered_mzid_df
 
         self.ms_with_psm = mzid_table["filename"].unique().tolist()
