@@ -2,60 +2,171 @@ import argparse
 import gzip
 import json
 import os
-import random
+import secrets
 import shutil
-import ssl
 import subprocess
 import time
-import urllib.error
-import urllib.request
 import zipfile
 from ftplib import FTP
 from pathlib import Path
 from urllib.parse import urlparse
 
+import requests
 from tqdm import tqdm
 
 from pmultiqc.modules.common.file_utils import extract_files
 
 
-def _validate_downloaded_file(filepath: str) -> None:
+def _validate_downloaded_file(filepath: str, expected_name: str | None = None) -> None:
     """Verify non-empty file and archive integrity for .zip / .gz downloads."""
     if not os.path.isfile(filepath) or os.path.getsize(filepath) == 0:
         raise IOError(f"Downloaded file is empty or missing: {filepath}")
-    if filepath.endswith(".zip"):
+    check_name = expected_name or filepath
+    if check_name.endswith(".zip"):
         with zipfile.ZipFile(filepath, "r") as zf:
             bad_member = zf.testzip()
             if bad_member is not None:
                 raise zipfile.BadZipFile(f"Corrupt ZIP member: {bad_member}")
-    elif filepath.endswith(".gz"):
+    elif check_name.endswith(".gz"):
         with gzip.open(filepath, "rb") as gz:
             while gz.read(1024 * 1024):
                 pass
 
 
-def _stream_https_to_file(url: str, part_path: str, filename: str, timeout: int = 60, ssl_context=None) -> None:
-    """Stream an HTTPS resource with an explicit socket timeout into a temporary file."""
-    req = urllib.request.Request(url, headers={"User-Agent": "pmultiqc-ci/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout, context=ssl_context) as resp:
+def _retry_sleep(attempt: int, backoff_factor: float) -> None:
+    """Sleep with capped exponential backoff plus jitter."""
+    jitter = secrets.randbelow(2000) / 1000.0
+    sleep_time = min(30.0, 1.5 * (backoff_factor ** (attempt - 1))) + jitter
+    print(f"Retrying in {sleep_time:.1f} seconds...")
+    time.sleep(sleep_time)
+
+
+def _stream_https_to_file(
+    url: str,
+    part_path: str,
+    filename: str,
+    timeout: int = 60,
+    verify_ssl: bool = True,
+) -> None:
+    """Stream an HTTPS resource with explicit timeouts and Content-Length verification."""
+    with requests.get(
+        url,
+        headers={"User-Agent": "pmultiqc-ci/1.0"},
+        stream=True,
+        timeout=(30, timeout),
+        verify=verify_ssl,
+    ) as resp:
+        resp.raise_for_status()
         total_header = resp.headers.get("Content-Length")
         total_size = int(total_header) if total_header and total_header.isdigit() else None
+        received = 0
         with open(part_path, "wb") as out_f, tqdm(
             total=total_size, unit="B", unit_scale=True, desc=filename
         ) as pbar:
-            while True:
-                chunk = resp.read(65536)
+            for chunk in resp.iter_content(chunk_size=65536):
                 if not chunk:
-                    break
+                    continue
                 out_f.write(chunk)
+                received += len(chunk)
                 pbar.update(len(chunk))
+        if total_size is not None and received < total_size:
+            raise IOError(
+                f"Incomplete download from {url}: received {received} of {total_size} bytes"
+            )
+
+
+def _stream_ftp_to_file(ftp_host: str, ftp_path: str, part_path: str, filename: str) -> None:
+    """Stream an FTP resource to a temporary file and check advertised size when present."""
+    with FTP(ftp_host, timeout=60) as ftp:
+        ftp.login()
+        total_size = ftp.size(ftp_path)
+        received = 0
+        with open(part_path, "wb") as out_f, tqdm(
+            total=total_size, unit="B", unit_scale=True, desc=filename
+        ) as pbar:
+            def _write_chunk(data: bytes) -> None:
+                nonlocal received
+                out_f.write(data)
+                received += len(data)
+                pbar.update(len(data))
+
+            ftp.retrbinary(f"RETR {ftp_path}", _write_chunk)
+        if total_size is not None and received < total_size:
+            raise IOError(
+                f"Incomplete FTP download for {filename}: received {received} of {total_size} bytes"
+            )
+
+
+def _download_https_with_retries(
+    url: str,
+    local_filepath: str,
+    max_retries: int,
+    backoff_factor: float,
+) -> Exception | None:
+    """Attempt HTTPS download with retries and integrity checks; returns None on success."""
+    filename = os.path.basename(local_filepath)
+    part_filepath = f"{local_filepath}.part"
+    last_err: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            print(f"[Attempt {attempt}/{max_retries}] Trying HTTPS download: {url}")
+            try:
+                _stream_https_to_file(url, part_filepath, filename, verify_ssl=True)
+            except requests.exceptions.SSLError:
+                print(
+                    "⚠️ SSL certificate verification failed; retrying with unverified SSL for this request..."
+                )
+                _stream_https_to_file(url, part_filepath, filename, verify_ssl=False)
+
+            _validate_downloaded_file(part_filepath, expected_name=filename)
+            os.replace(part_filepath, local_filepath)
+            print(f"✅ HTTPS download complete: {filename}")
+            return None
+        except (requests.RequestException, OSError, zipfile.BadZipFile) as http_err:
+            last_err = http_err
+            if os.path.exists(part_filepath):
+                os.remove(part_filepath)
+            print(f"⚠️ HTTPS attempt {attempt} failed: {http_err}")
+            if attempt < max_retries:
+                _retry_sleep(attempt, backoff_factor)
+    return last_err
+
+
+def _download_ftp_with_retries(
+    ftp_host: str,
+    ftp_path: str,
+    local_filepath: str,
+    max_retries: int,
+    backoff_factor: float,
+) -> Exception | None:
+    """Attempt FTP fallback download with retries and integrity checks; returns None on success."""
+    filename = os.path.basename(local_filepath)
+    part_filepath = f"{local_filepath}.part"
+    last_err: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            print(f"[Attempt {attempt}/{max_retries}] Trying FTP download: {ftp_host}{ftp_path}")
+            _stream_ftp_to_file(ftp_host, ftp_path, part_filepath, filename)
+            _validate_downloaded_file(part_filepath, expected_name=filename)
+            os.replace(part_filepath, local_filepath)
+            print(f"✅ FTP download complete: {filename}")
+            return None
+        except (OSError, zipfile.BadZipFile, EOFError) as ftp_err:
+            last_err = ftp_err
+            if os.path.exists(part_filepath):
+                os.remove(part_filepath)
+            print(f"⚠️ FTP attempt {attempt} failed: {ftp_err}")
+            if attempt < max_retries:
+                _retry_sleep(attempt, backoff_factor)
+    return last_err
 
 
 def download_file(url, save_path, max_retries=8, backoff_factor=1.8, cache_dir=None):
     parsed_url = urlparse(url)
+    if parsed_url.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed_url.scheme!r}")
     filename = os.path.basename(parsed_url.path)
     local_filepath = os.path.join(save_path, filename)
-    part_filepath = f"{local_filepath}.part"
     Path(save_path).mkdir(parents=True, exist_ok=True)
 
     # Reuse a pre-fetched file from --cache-dir when available and valid.
@@ -63,85 +174,25 @@ def download_file(url, save_path, max_retries=8, backoff_factor=1.8, cache_dir=N
         cached_file = os.path.join(cache_dir, filename)
         if os.path.isfile(cached_file):
             try:
-                _validate_downloaded_file(cached_file)
+                _validate_downloaded_file(cached_file, expected_name=filename)
                 shutil.copy2(cached_file, local_filepath)
                 print(f"✅ Restored from cache: {filename}")
                 return
-            except Exception as cache_err:
+            except (OSError, zipfile.BadZipFile) as cache_err:
                 print(f"⚠️ Cached file {cached_file} failed validation ({cache_err}); re-downloading...")
 
-    ftp_url = url.replace("https://", "ftp://", 1)
-    ftp_parsed = urlparse(ftp_url)
-    ftp_host = ftp_parsed.hostname
-    ftp_path = ftp_parsed.path
-    ftp_available = bool(ftp_host) and ftp_host.startswith("ftp.")
+    last_err = _download_https_with_retries(url, local_filepath, max_retries, backoff_factor)
+    if last_err is None:
+        return
 
-    # -------- Try HTTPS first (more reliable than passive FTP on CI runners) --------
-    last_err = None
-    for attempt in range(1, max_retries + 1):
-        try:
-            print(f"[Attempt {attempt}/{max_retries}] Trying HTTPS download: {url}")
-            try:
-                _stream_https_to_file(url, part_filepath, filename)
-            except urllib.error.URLError as ssl_err:
-                if isinstance(ssl_err.reason, ssl.SSLError) and "CERTIFICATE_VERIFY_FAILED" in str(
-                    ssl_err.reason
-                ):
-                    print(
-                        "⚠️ SSL certificate verification failed; retrying with unverified SSL context for this request..."
-                    )
-                    unverified_ctx = ssl.create_default_context()
-                    unverified_ctx.check_hostname = False
-                    unverified_ctx.verify_mode = ssl.CERT_NONE
-                    _stream_https_to_file(url, part_filepath, filename, ssl_context=unverified_ctx)
-                else:
-                    raise
-
-            _validate_downloaded_file(part_filepath)
-            os.replace(part_filepath, local_filepath)
-            print(f"✅ HTTPS download complete: {filename}")
-            return
-        except Exception as http_err:
-            last_err = http_err
-            if os.path.exists(part_filepath):
-                os.remove(part_filepath)
-            print(f"⚠️ HTTPS attempt {attempt} failed: {http_err}")
-            if attempt < max_retries:
-                sleep_time = min(30.0, 1.5 * (backoff_factor ** (attempt - 1))) + random.uniform(0, 2)
-                print(f"Retrying in {sleep_time:.1f} seconds...")
-                time.sleep(sleep_time)
-
-    # -------- FTP fallback for ftp.* hosts --------
-    if ftp_available:
+    ftp_host = parsed_url.hostname
+    if ftp_host and ftp_host.startswith("ftp."):
         print("HTTPS download failed after maximum retries. Trying FTP fallback...")
-        for attempt in range(1, max_retries + 1):
-            try:
-                print(f"[Attempt {attempt}/{max_retries}] Trying FTP download: {ftp_host}{ftp_path}")
-                with FTP(ftp_host, timeout=60) as ftp:
-                    ftp.login()
-                    total_size = ftp.size(ftp_path)
-                    with open(part_filepath, "wb") as f, tqdm(
-                        total=total_size, unit="B", unit_scale=True, desc=filename
-                    ) as pbar:
-                        def callback(data):
-                            f.write(data)
-                            pbar.update(len(data))
-
-                        ftp.retrbinary(f"RETR {ftp_path}", callback)
-
-                _validate_downloaded_file(part_filepath)
-                os.replace(part_filepath, local_filepath)
-                print(f"✅ FTP download complete: {filename}")
-                return
-            except Exception as ftp_err:
-                last_err = ftp_err
-                if os.path.exists(part_filepath):
-                    os.remove(part_filepath)
-                print(f"⚠️ FTP attempt {attempt} failed: {ftp_err}")
-                if attempt < max_retries:
-                    sleep_time = min(60, backoff_factor**attempt) + random.uniform(0, 3)
-                    print(f"Retrying in {sleep_time:.1f} seconds...")
-                    time.sleep(sleep_time)
+        last_err = _download_ftp_with_retries(
+            ftp_host, parsed_url.path, local_filepath, max_retries, backoff_factor
+        )
+        if last_err is None:
+            return
 
     print("❌ All download attempts failed.")
     raise last_err

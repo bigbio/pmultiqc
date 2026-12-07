@@ -51,11 +51,12 @@ fi
 
 validate_file() {
   local filepath="$1"
+  local expected_name="${2:-$filepath}"
   if [[ ! -s "$filepath" ]]; then
     echo "Validation failed: $filepath is empty or missing" >&2
     return 1
   fi
-  case "$filepath" in
+  case "$expected_name" in
     *.zip)
       unzip -tq "$filepath" >/dev/null
       ;;
@@ -104,7 +105,7 @@ download_one() {
   local target="$cache_dir/$fname"
   local part_file="$target.part"
 
-  if [[ -f "$target" ]] && validate_file "$target"; then
+  if [[ -f "$target" ]] && validate_file "$target" "$fname"; then
     echo "Already present and valid: $fname"
     return 0
   fi
@@ -117,7 +118,7 @@ download_one() {
     run_curl "$url" "$part_file" "$resume" || rc=$?
 
     if [[ "$rc" -eq 0 ]]; then
-      if validate_file "$part_file"; then
+      if validate_file "$part_file" "$fname"; then
         mv -f "$part_file" "$target"
         echo "Verified and saved: $fname ($(stat -c%s "$target" 2>/dev/null || stat -f%z "$target") bytes)"
         return 0
@@ -142,7 +143,7 @@ download_one() {
         rm -f "$part_file"
         local ftp_rc=0
         run_curl "$ftp_url" "$part_file" "false" || ftp_rc=$?
-        if [[ "$ftp_rc" -eq 0 ]] && validate_file "$part_file"; then
+        if [[ "$ftp_rc" -eq 0 ]] && validate_file "$part_file" "$fname"; then
           mv -f "$part_file" "$target"
           echo "Verified and saved via FTP fallback: $fname"
           return 0

@@ -81,7 +81,7 @@ runs:
         if [[ "$dest" == "~" ]]; then
           dest="$HOME"
         elif [[ "$dest" == "~/"* ]]; then
-          dest="${HOME}/${dest#~/}"
+          dest="${HOME}/${dest#\~/}"
         fi
         mkdir -p "$dest"
         # Hard-link when on the same filesystem to avoid duplicating multi-GB files;
