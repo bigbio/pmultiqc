@@ -112,9 +112,14 @@ def test_creation_date_is_utc_rfc3339(tmp_path):
     assert parsed_writer.tzinfo == timezone.utc
 
 
-def test_export_validation_module_imports_safely():
+def test_export_validation_module_imports_safely(tmp_path):
     mod = importlib.import_module("pmultiqc.export.validation")
     assert callable(mod.validate_mzqc_file)
+
+    for name, payload in [("malformed.mzQC", "{"), ("non_object.mzQC", "[]")]:
+        bad_file = tmp_path / name
+        bad_file.write_text(payload, encoding="utf-8")
+        assert mod.validate_mzqc_file(bad_file) is False
 
 
 def test_cli_import_has_no_multiqc_utils_deprecation_warning():

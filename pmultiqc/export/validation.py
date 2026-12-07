@@ -16,7 +16,6 @@ def validate_mzqc_file(file_path: str | Path) -> bool:
     Returns True when no syntax or semantic errors are reported.
     """
     content = Path(file_path).read_text(encoding="utf-8")
-    mzqc_obj = MZQCFile.JsonSerialisable.from_json(content)
 
     syntax_result = SyntaxCheck().validate(content)
     schema_messages = syntax_result.get("schema validation", [])
@@ -26,10 +25,16 @@ def validate_mzqc_file(file_path: str | Path) -> bool:
     if has_syntax_issues:
         print("Syntax issues found:")
         print(syntax_result)
-    else:
-        print("Syntax check: PASSED (0 issues found)")
+        return False
+    print("Syntax check: PASSED (0 issues found)")
 
     print("-" * 30)
+
+    try:
+        mzqc_obj = MZQCFile.JsonSerialisable.from_json(content)
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+        print(f"Deserialization failed: {exc}")
+        return False
 
     semantic = SemanticCheck(mzqc_obj)
     semantic.validate()
@@ -37,10 +42,9 @@ def validate_mzqc_file(file_path: str | Path) -> bool:
     if has_semantic_issues:
         print("Semantic issues found:")
         print(semantic)
-    else:
-        print("Semantic check: PASSED (0 issues found)")
-
-    return not has_syntax_issues and not has_semantic_issues
+        return False
+    print("Semantic check: PASSED (0 issues found)")
+    return True
 
 
 def main() -> int:

@@ -1,6 +1,10 @@
 from collections import OrderedDict
 
 import pandas as pd
+import pytest
+
+pytest.importorskip("pyopenms")
+
 from pyopenms import MSExperiment, MSSpectrum, MzMLFile, Precursor
 
 from pmultiqc.modules.common.histogram import Histogram
