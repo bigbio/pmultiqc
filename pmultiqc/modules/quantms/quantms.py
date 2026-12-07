@@ -17,7 +17,10 @@ from multiqc.plots import (
     bargraph,
     linegraph,
 )
-from pyopenms import AASequence
+try:
+    from pyopenms import AASequence
+except ImportError as error:
+    raise ImportError('The quantms module needs pyopenms: pip install "pmultiqc[openms]"') from error
 from sdrf_pipelines.converters.openms.unimod import UnimodDatabase
 
 from typing import Dict, List

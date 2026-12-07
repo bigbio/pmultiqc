@@ -3,6 +3,10 @@
 import ast
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip("pyopenms")
+
 import pmultiqc.modules.quantms.quantms as qm
 
 
