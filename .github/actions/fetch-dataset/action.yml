@@ -1,0 +1,90 @@
+name: "Fetch and cache CI dataset"
+description: "Restore immutable PRIDE/test datasets from GitHub Actions cache or download with retries, backoff, FTP fallback, and archive verification."
+
+inputs:
+  urls:
+    description: "Newline-separated list of URLs to download"
+    required: true
+  dest:
+    description: "Target directory where downloaded files should be placed"
+    required: true
+  filename:
+    description: "Optional explicit output filename (single-URL downloads only)"
+    required: false
+    default: ""
+  insecure:
+    description: "Set to 'true' to bypass TLS certificate verification (only for endpoints with broken certs)"
+    required: false
+    default: "false"
+  max-attempts:
+    description: "Maximum outer retry attempts per URL on cache miss"
+    required: false
+    default: "6"
+
+outputs:
+  cache-hit:
+    description: "Whether the dataset was restored from GitHub Actions cache"
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Compute dataset cache key
+      id: meta
+      shell: bash
+      env:
+        INPUT_URLS: ${{ inputs.urls }}
+        INPUT_FILENAME: ${{ inputs.filename }}
+      run: |
+        set -euo pipefail
+        normalized="$(
+          printf '%s\n' "$INPUT_URLS" \
+            | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "" && substr($0, 1, 1) != "#") print}' \
+            | LC_ALL=C sort
+        )"
+        if [[ -z "$normalized" ]]; then
+          echo "Error: inputs.urls must contain at least one URL" >&2
+          exit 1
+        fi
+        urls_hash="$(printf '%s\n__filename__=%s\n' "$normalized" "$INPUT_FILENAME" | sha256sum | cut -c1-16)"
+        echo "cache_key=ci-dataset-v1-${urls_hash}" >> "$GITHUB_OUTPUT"
+        echo "cache_dir=${RUNNER_TEMP}/ci-dataset-cache/${urls_hash}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore dataset from cache
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.meta.outputs.cache_dir }}
+        key: ${{ steps.meta.outputs.cache_key }}
+
+    - name: Download dataset on cache miss
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        INPUT_URLS: ${{ inputs.urls }}
+        INPUT_FILENAME: ${{ inputs.filename }}
+        INPUT_INSECURE: ${{ inputs.insecure }}
+        INPUT_MAX_ATTEMPTS: ${{ inputs.max-attempts }}
+        CACHE_DIR: ${{ steps.meta.outputs.cache_dir }}
+      run: |
+        bash "${{ github.action_path }}/../../scripts/fetch_files.sh"
+
+    - name: Stage dataset into destination
+      shell: bash
+      env:
+        CACHE_DIR: ${{ steps.meta.outputs.cache_dir }}
+        INPUT_DEST: ${{ inputs.dest }}
+      run: |
+        set -euo pipefail
+        # Expand leading ~/ if caller passed a home-relative destination.
+        dest="$INPUT_DEST"
+        if [[ "$dest" == "~" ]]; then
+          dest="$HOME"
+        elif [[ "$dest" == "~/"* ]]; then
+          dest="${HOME}/${dest#~/}"
+        fi
+        mkdir -p "$dest"
+        # Hard-link when on the same filesystem to avoid duplicating multi-GB files;
+        # fall back to copying across filesystems. Cached files stay untouched even if
+        # callers run gunzip/unzip/rm inside dest.
+        cp -al "${CACHE_DIR}/." "${dest}/" 2>/dev/null || cp -a "${CACHE_DIR}/." "${dest}/"
