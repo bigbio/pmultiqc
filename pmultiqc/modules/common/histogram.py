@@ -82,7 +82,8 @@ class Histogram:
                 if value < self.threshold:
                     self.data[str(value)][stack] += 1
                 else:
-                    self.out_threshold = True if value > self.threshold else False
+                    if value > self.threshold:
+                        self.out_threshold = True
                     self.data[self.bins[-1]][stack] += 1
 
             else:
@@ -117,7 +118,8 @@ class Histogram:
                 # e.g. [left, right) in self.bins(same index)
                 self.data[self.bins[left]][stack] += 1
             else:
-                self.out_threshold = True if value > self.threshold else False
+                if value > self.threshold:
+                    self.out_threshold = True
                 self.data[self.bins[-1]][stack] += 1
 
     def add_values_batch(self, values, stack="total"):
@@ -160,7 +162,8 @@ class Histogram:
 
                 # Add above threshold count
                 if above_count > 0:
-                    self.out_threshold = True
+                    if np.any(arr > self.threshold):
+                        self.out_threshold = True
                     self.data[self.bins[-1]][stack] += above_count
             else:
                 # No breaks - use value_counts approach
@@ -208,8 +211,16 @@ class Histogram:
                     self.data[self.bins[bin_idx]][stack] += count
 
             if above_count > 0:
-                self.out_threshold = True
+                if np.any(arr_float > self.threshold):
+                    self.out_threshold = True
                 self.data[self.bins[-1]][stack] += above_count
+
+    @staticmethod
+    def sync_range_threshold(*histograms: "Histogram") -> None:
+        """Align `out_threshold` across paired range histograms before calling `to_dict()`."""
+        if any(h.out_threshold for h in histograms):
+            for h in histograms:
+                h.out_threshold = True
 
     def to_dict(self, percentage=False, cats=None):
         """Integrate statistical results and the 'cats' dictionary for ploting into a nested dictionary.
