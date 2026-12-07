@@ -242,6 +242,12 @@ def parse_mzml(
     for i in sorted(set(ms_without_psm)):
         log.warning(f"No PSM found in '{i}'!")
 
+    if not enable_dia:
+        Histogram.sync_range_threshold(mzml_peaks_ms2_plot, mzml_peaks_ms2_plot_1)
+        Histogram.sync_range_threshold(
+            mzml_peak_distribution_plot, mzml_peak_distribution_plot_1
+        )
+
     mzml_peaks_ms2_plot.to_dict()
     mzml_peak_distribution_plot.to_dict()
 

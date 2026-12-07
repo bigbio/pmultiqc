@@ -485,6 +485,11 @@ class MzIdentMLModule(BasePMultiqcModule):
         for i in self.ms_without_psm:
             self.log.warning("No PSM found in '{}'!".format(i))
 
+        Histogram.sync_range_threshold(self.mzml_peaks_ms2_plot, self.mzml_peaks_ms2_plot_1)
+        Histogram.sync_range_threshold(
+            self.mzml_peak_distribution_plot, self.mzml_peak_distribution_plot_1
+        )
+
         self.mzml_peaks_ms2_plot.to_dict()
         self.mzml_peak_distribution_plot.to_dict()
         # Construct compound dictionaries to apply to drawing functions.
@@ -555,19 +560,25 @@ class MzIdentMLModule(BasePMultiqcModule):
 
         ms_with_psm_set = set(self.ms_with_psm)
         for m in self.mgf_paths:
-            self.log.info("{}: Parsing MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m))
+            self.log.info(
+                "{}: Parsing MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m)
+            )
             m_name = file_prefix(m)
             self.log.info(
                 "{}: Done parsing MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m)
             )
             self.log.info(
-                "{}: Aggregating MGF file {}...".format(datetime.now().strftime("%H:%M:%S"), m_name)
+                "{}: Aggregating MGF file {}...".format(
+                    datetime.now().strftime("%H:%M:%S"), m_name
+                )
             )
 
             charge_2 = 0
             ms2_number = 0
             file_has_psm = m_name in ms_with_psm_set
-            identified_set = set(self.identified_spectrum.get(m_name, [])) if file_has_psm else set()
+            identified_set = (
+                set(self.identified_spectrum.get(m_name, [])) if file_has_psm else set()
+            )
 
             charge_identified: list[int] = []
             bpi_identified: list[float] = []
@@ -647,6 +658,11 @@ class MzIdentMLModule(BasePMultiqcModule):
         for i in self.ms_without_psm:
             self.log.warning("No PSM found in '{}'!".format(i))
 
+        Histogram.sync_range_threshold(self.mgf_peaks_ms2_plot, self.mgf_peaks_ms2_plot_1)
+        Histogram.sync_range_threshold(
+            self.mgf_peak_distribution_plot, self.mgf_peak_distribution_plot_1
+        )
+
         self.mgf_peaks_ms2_plot.to_dict()
         self.mgf_peak_distribution_plot.to_dict()
         self.mgf_peaks_ms2_plot_1.to_dict()
@@ -692,11 +708,11 @@ class MzIdentMLModule(BasePMultiqcModule):
         self.mzid_enzymes = mzid_reader.enzymes
         mzid_table = mzid_reader.filtered_mzid_df
 
-        self.ms_with_psm = mzid_table["filename"].unique().tolist()
-
         # TODO remove_decoy
         if config.kwargs["remove_decoy"]:
             mzid_table = mzid_table[~mzid_table["isDecoy"]]
+
+        self.ms_with_psm = mzid_table["filename"].unique().tolist()
 
         self.total_protein_identified = mzid_table["accession_group"].nunique()
 
