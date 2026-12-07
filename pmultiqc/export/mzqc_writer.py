@@ -75,7 +75,11 @@ class MzQCExporter:
         return {
             "mzQC": {
                 "version": self.version,
-                "creationDate": datetime.datetime.now().isoformat() + "Z",
+                "creationDate": (
+                    datetime.datetime.now(datetime.timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z")
+                ),
                 "controlledVocabularies": [self.cv_ref],
                 "runQualities": run_quality_list,
                 "setQualities": set_quality_list
