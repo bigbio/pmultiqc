@@ -15,9 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -29,13 +31,6 @@ jobs:
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
           # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
           flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-      - name: Cache pip packages
-        uses: actions/cache@v3
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
 
   test_lfq:
     needs: setup
@@ -43,15 +38,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install "."
+      - name: Fetch LFQ dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/LFQ_PXD007683.zip
       - name: Test LFQ dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/LFQ_PXD007683.zip
-          unzip -d ./lfq LFQ_PXD007683.zip
+          unzip -q -d ./lfq LFQ_PXD007683.zip
           multiqc --quantms-plugin ./lfq --config ./lfq/multiqc_config.yml -o ./results_lfq
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -71,15 +73,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch TMT dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/TMT_PXD007683.zip
       - name: Test TMT dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/TMT_PXD007683.zip
-          unzip -d ./tmt TMT_PXD007683.zip
+          unzip -q -d ./tmt TMT_PXD007683.zip
           multiqc --quantms-plugin ./tmt --config ./tmt/multiqc_config.yml -o ./results_tmt
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -98,15 +107,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch quantms DIA dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/dia/dia.zip
       - name: Test quantms DIA dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/dia/dia.zip
-          unzip -d ./dia dia.zip
+          unzip -q -d ./dia dia.zip
           multiqc --quantms-plugin ./dia --config ./dia/multiqc_config.yml -o ./results_dia
       - uses: actions/upload-artifact@v4
         if: always()
@@ -121,16 +137,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: |
           pip install "."
           pip install pytest
+      - name: Fetch mzQC dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/prideqc/PXD041271.zip
       - name: Test mzQC dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/prideqc/PXD041271.zip
           unzip -q PXD041271.zip
           PRIDEQC_MZQC_DATASET_DIR=./PXD041271 \
           PRIDEQC_MZQC_OUTPUT_DIR=./results_prideqc_mzqc \
@@ -148,15 +171,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install "."
+      - name: Fetch DIANN dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD063291.zip
       - name: Test DIANN dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD063291.zip
-          unzip PXD063291.zip
+          unzip -q PXD063291.zip
           multiqc --diann-plugin ./PXD063291 -o ./results_diann
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -176,24 +206,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch mzid & mzML files
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "~/mzid_mzML"
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/F10854.mzML
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/F10854.mzid.gz
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Q00745.mzML
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Q00745.mzid.gz
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/cGAS.mzML
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/cGAS.mzid.gz
       - name: Test mzid & mzML file
         run: |
-          mkdir -p ~/mzid_mzML
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/F10854.mzML
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/F10854.mzid.gz
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Q00745.mzML
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Q00745.mzid.gz
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/cGAS.mzML
-          wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/cGAS.mzid.gz
-          # wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Insulin-1.mzML
-          # wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/insulin-1.mzid.gz
-          # wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/Insulin-2.mzML
-          # wget -nv -P ~/mzid_mzML https://ftp.pride.ebi.ac.uk/pride/data/archive/2025/05/PXD053068/insulin-2.mzid.gz
           gunzip ~/mzid_mzML/*.mzid.gz
           multiqc --mzid-plugin ~/mzid_mzML -o ./results_mzid_mzML
       - uses: actions/upload-artifact@v4
@@ -208,19 +240,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch mzid & MGF files
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "~/mzid_mgf"
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001234.mgf
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001235.mgf
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001234.mzid.gz
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001235.mzid.gz
       - name: Test mzid & MGF file
         run: |
-          mkdir -p ~/mzid_mgf
-          wget -nv -P ~/mzid_mgf https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001234.mgf
-          wget -nv -P ~/mzid_mgf https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001235.mgf
-          wget -nv -P ~/mzid_mgf https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001234.mzid.gz
-          wget -nv -P ~/mzid_mgf https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054720/F001235.mzid.gz
           gunzip ~/mzid_mgf/*mzid.gz
           multiqc --mzid-plugin ~/mzid_mgf -o ./results_mzid_mgf
       - uses: actions/upload-artifact@v4
@@ -235,16 +273,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install "."
+      - name: Fetch MaxQuant dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2015/11/PXD003133/txt_20min.zip
       - name: Test MaxQuant file
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pride/data/archive/2015/11/PXD003133/txt_20min.zip
-          unzip -d ./maxquant txt_20min.zip
+          unzip -q -d ./maxquant txt_20min.zip
           multiqc --maxquant-plugin ./maxquant -o ./results_maxquant
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -263,17 +308,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch MaxQuant DIA dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/maxquant/MaxDIA_txt.zip
       - name: Test MaxQuant DIA file
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/maxquant/MaxDIA_txt.zip
           mkdir -p ./maxdia
-          unzip -d ./maxdia MaxDIA_txt.zip
+          unzip -q -d ./maxdia MaxDIA_txt.zip
           multiqc --maxquant-plugin ./maxdia -o ./results_maxquant_dia
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -291,16 +343,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch ProteoBench dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          insecure: "true"
+          urls: |
+            https://proteobench.cubimed.rub.de/datasets/d01e87b997b84c985868204b1ed26749902fd7f9/d01e87b997b84c985868204b1ed26749902fd7f9_data.zip
       - name: Test ProteoBench file
         run: |
-          wget -nv --no-check-certificate https://proteobench.cubimed.rub.de/datasets/d01e87b997b84c985868204b1ed26749902fd7f9/d01e87b997b84c985868204b1ed26749902fd7f9_data.zip
-          unzip -d ./proteobench d01e87b997b84c985868204b1ed26749902fd7f9_data.zip
+          unzip -q -d ./proteobench d01e87b997b84c985868204b1ed26749902fd7f9_data.zip
           multiqc --proteobench-plugin ./proteobench -o ./results_proteobench
       - uses: actions/upload-artifact@v4
         if: always()
@@ -309,23 +369,29 @@ jobs:
           name: results_proteobench
           path: ./results_proteobench
 
-
   test_fragpipe:
     needs: setup
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch FragPipe dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD062399.zip
       - name: Test FragPipe file
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD062399.zip
           mkdir -p ./fragpipe
-          unzip -d ./fragpipe PXD062399.zip
+          unzip -q -d ./fragpipe PXD062399.zip
           multiqc --fragpipe-plugin ./fragpipe -o ./results_fragpipe
       - uses: actions/upload-artifact@v4
         if: always()
@@ -339,16 +405,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python "3.10"
-        uses: actions/setup-python@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch mhcquant dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/mhcquant/mhcquant_3-1-0_results.zip
       - name: Test mhcquant file
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/mhcquant/mhcquant_3-1-0_results.zip
-          unzip mhcquant_3-1-0_results.zip
+          unzip -q mhcquant_3-1-0_results.zip
           multiqc --mhcquant-plugin ./megatest_results -o ./results_mhcquant
       - uses: actions/upload-artifact@v4
         if: always()
@@ -363,16 +436,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch big quantms DIA dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD062383.zip
       - name: Test big quantms DIA dataset
         run: |
-          wget -nv https://ftp.pride.ebi.ac.uk/pub/databases/pride/resources/proteomes/pmultiqc/example-projects/PXD062383.zip
-          unzip -d ./PXD062383 PXD062383.zip
-          multiqc --quantms-plugin ./PXD062383 --config  ./PXD062383/multiqc_config.yml -o ./results_big_dia
+          unzip -q -d ./PXD062383 PXD062383.zip
+          multiqc --quantms-plugin ./PXD062383 --config ./PXD062383/multiqc_config.yml -o ./results_big_dia
       - uses: actions/upload-artifact@v4
         if: always()
         name: Upload results
@@ -386,15 +466,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch single cell dataset
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD053464/03_SingleCell_Searches.zip
       - name: Test single cell dataset
         run: |
-          curl --fail --location --retry 3 --output 03_SingleCell_Searches.zip https://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD053464/03_SingleCell_Searches.zip
-          unzip -d ./PXD053464 03_SingleCell_Searches.zip
+          unzip -q -d ./PXD053464 03_SingleCell_Searches.zip
           multiqc --diann-plugin ./PXD053464 -o ./results_single_cell_diann
       - name: Check mzQC was exported as valid JSON (pymzqc installed)
         run: |
@@ -413,17 +500,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: pip install .
+      - name: Fetch qpx dataset
+        # Hosted as a GitHub release attachment: the PRIDE copy of this file
+        # returns 404 (other PRIDE assets used by this workflow are unaffected).
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "."
+          urls: |
+            https://github.com/user-attachments/files/31028778/qpx_example.zip
       - name: Test qpx dataset
         run: |
-          # Hosted as a GitHub release attachment: the PRIDE copy of this file
-          # returns 404 (other PRIDE assets used by this workflow are unaffected).
-          wget -nv -O qpx_example.zip https://github.com/user-attachments/files/31028778/qpx_example.zip
-          unzip -d ./qpx_example qpx_example.zip
+          unzip -q -d ./qpx_example qpx_example.zip
           multiqc --qpx-plugin ./qpx_example --config ./qpx_example/results/multiqc_config.yml -o ./results_qpx
       - uses: actions/upload-artifact@v4
         if: always()
