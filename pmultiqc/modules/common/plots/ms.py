@@ -128,6 +128,9 @@ def draw_peak_intensity_distribution(
         peak_distribution_plot,
         ms_info,
 ):
+    if not peak_distribution_plot or not ms_info or not ms_info.get("peak_distribution"):
+        return
+
     pconfig = {
         "id": "peak_intensity_distribution",
         "title": "Peak Intensity Distribution",
@@ -183,6 +186,9 @@ def draw_precursor_charge_distribution(sub_sections, charge_plot=None, ms_info=N
 
 
 def draw_peaks_per_ms2(sub_sections, peaks_ms2_plot, ms_info):
+    if not peaks_ms2_plot or not ms_info or not ms_info.get("peaks_per_ms2"):
+        return
+
     pconfig = {
         "id": "peaks_per_ms2",
         "cpswitch": True,
