@@ -93,7 +93,8 @@ def _stream_ftp_to_file(ftp_host: str, ftp_path: str, part_path: str, filename: 
             ftp.retrbinary(f"RETR {ftp_path}", _write_chunk)
         if total_size is not None and received < total_size:
             raise IOError(
-                f"Incomplete FTP download for {filename}: received {received} of {total_size} bytes"
+                f"Incomplete FTP download for {filename}: "
+                f"received {received} of {total_size} bytes"
             )
 
 
@@ -114,7 +115,8 @@ def _download_https_with_retries(
                 _stream_https_to_file(url, part_filepath, filename, verify_ssl=True)
             except requests.exceptions.SSLError:
                 print(
-                    "⚠️ SSL certificate verification failed; retrying with unverified SSL for this request..."
+                    "⚠️ SSL certificate verification failed; "
+                    "retrying with unverified SSL for this request..."
                 )
                 _stream_https_to_file(url, part_filepath, filename, verify_ssl=False)
 
@@ -179,7 +181,10 @@ def download_file(url, save_path, max_retries=8, backoff_factor=1.8, cache_dir=N
                 print(f"✅ Restored from cache: {filename}")
                 return
             except (OSError, zipfile.BadZipFile) as cache_err:
-                print(f"⚠️ Cached file {cached_file} failed validation ({cache_err}); re-downloading...")
+                print(
+                    f"⚠️ Cached file {cached_file} failed validation ({cache_err}); "
+                    "re-downloading..."
+                )
 
     last_err = _download_https_with_retries(url, local_filepath, max_retries, backoff_factor)
     if last_err is None:

@@ -76,15 +76,14 @@ runs:
         INPUT_DEST: ${{ inputs.dest }}
       run: |
         set -euo pipefail
-        # Expand leading ~/ if caller passed a home-relative destination.
+        # Expand a leading ~ if the caller passed a home-relative destination.
         dest="$INPUT_DEST"
-        if [[ "$dest" == "~" ]]; then
-          dest="$HOME"
-        elif [[ "$dest" == "~/"* ]]; then
-          dest="${HOME}/${dest#\~/}"
-        fi
+        case "$dest" in
+          '~') dest="$HOME" ;;
+          '~/'*) dest="${HOME}/${dest#\~/}" ;;
+        esac
         mkdir -p "$dest"
-        # Hard-link when on the same filesystem to avoid duplicating multi-GB files;
-        # fall back to copying across filesystems. Cached files stay untouched even if
-        # callers run gunzip/unzip/rm inside dest.
-        cp -al "${CACHE_DIR}/." "${dest}/" 2>/dev/null || cp -a "${CACHE_DIR}/." "${dest}/"
+        # Copy (using CoW reflink when supported, never hard-links since GNU gunzip
+        # refuses to decompress files with link count > 1). Cached files stay untouched
+        # even if callers run gunzip/unzip/rm inside dest.
+        cp -a --reflink=auto "${CACHE_DIR}/." "${dest}/" 2>/dev/null || cp -a "${CACHE_DIR}/." "${dest}/"
