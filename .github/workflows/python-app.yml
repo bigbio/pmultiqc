@@ -44,7 +44,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install "."
+        run: pip install ".[openms]"
       - name: Fetch LFQ dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -79,7 +79,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch TMT dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -113,7 +113,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch quantms DIA dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -144,7 +144,7 @@ jobs:
           cache-dependency-path: "pyproject.toml"
       - name: Install package
         run: |
-          pip install "."
+          pip install ".[openms]"
           pip install pytest
       - name: Fetch mzQC dataset
         uses: ./.github/actions/fetch-dataset
@@ -177,7 +177,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install "."
+        run: pip install ".[openms]"
       - name: Fetch DIANN dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -212,7 +212,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch mzid & mzML files
         uses: ./.github/actions/fetch-dataset
         with:
@@ -247,7 +247,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch mzid & MGF files
         uses: ./.github/actions/fetch-dataset
         with:
@@ -280,7 +280,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install "."
+        run: pip install ".[openms]"
       - name: Fetch MaxQuant dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -315,7 +315,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch MaxQuant DIA dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -381,7 +381,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch FragPipe dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -412,7 +412,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch mhcquant dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -442,7 +442,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch big quantms DIA dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -472,7 +472,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch single cell dataset
         uses: ./.github/actions/fetch-dataset
         with:
@@ -506,7 +506,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
       - name: Install package
-        run: pip install .
+        run: pip install ".[openms]"
       - name: Fetch qpx dataset
         # Hosted as a GitHub release attachment: the PRIDE copy of this file
         # returns 404 (other PRIDE assets used by this workflow are unaffected).

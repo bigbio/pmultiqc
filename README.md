@@ -91,6 +91,18 @@ pmultiqc supports the following data sources:
 pip install pmultiqc
 ```
 
+### Optional: OpenMS formats
+
+quantms results, mzML spectra and idXML identifications are read with `pyopenms`, which is not
+installed by default:
+
+```bash
+pip install "pmultiqc[openms]"
+```
+
+Plugins that read only tables, such as ProteoBench, MaxQuant, DIA-NN, FragPipe and QPX, work
+without it.
+
 ### mzQC export
 
 pmultiqc can also write the QC metrics as an [mzQC](https://github.com/HUPO-PSI/mzQC) file next to

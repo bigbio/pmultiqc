@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 from datetime import datetime
-from pyopenms import MzMLFile, MSExperiment
+try:
+    from pyopenms import MzMLFile, MSExperiment
+except ImportError as error:
+    raise ImportError('Reading mzML files needs pyopenms: pip install "pmultiqc[openms]"') from error
 import pandas as pd
 import numpy as np
 

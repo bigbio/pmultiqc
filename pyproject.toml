@@ -41,9 +41,9 @@ dependencies = [
     "pandas>=1.5",
     "pyteomics",
     "psims",
-    "pyopenms<=3.4.0",
     "sdrf-pipelines>=0.1.2",
     "lxml",
+    "matplotlib",
     "numpy>=1.23",
     "pyarrow",
     "scikit-learn>=1.2",
@@ -51,6 +51,10 @@ dependencies = [
     "urllib3>=2.6.1",
     "pymzqc>=1.0.3",
 ]
+
+[project.optional-dependencies]
+# Reading OpenMS formats: quantms results, mzML spectra and idXML identifications.
+openms = ["pyopenms<=3.4.0"]
 
 [project.urls]
 Homepage = "https://quantms.org"
