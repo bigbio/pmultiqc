@@ -7,7 +7,7 @@ http://click.pocoo.org/5/
 """
 
 import click
-from multiqc.utils import config
+from multiqc import config
 
 
 def print_version(ctx, params, value):

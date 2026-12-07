@@ -6,7 +6,7 @@ import math
 import os
 import tempfile
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -99,7 +99,7 @@ class MzQcExporter:
         mzqc_data = {
             "mzQC": {
                 "version": "1.0.0",
-                "creationDate": datetime.now().isoformat(),
+                "creationDate": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                 "controlledVocabularies": [
                     {
                         "name": "PSI-MS Quality Control Ontology",
