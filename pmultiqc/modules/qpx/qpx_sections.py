@@ -348,6 +348,27 @@ def _pick_score(id_df):
     return None, None
 
 
+def _score_entries(cell):
+    """The (name, value) pairs of one additional_scores cell.
+
+    QPX writes the column as a list of score_name/score_value entries, or, for DIA-NN
+    and other converters with a fixed score set (QPX 1.3), as a struct with one field
+    per score, which pandas reads as a dict of name to value.
+    """
+    if cell is None:
+        return []
+    if isinstance(cell, dict):
+        return [(name, value) for name, value in cell.items() if value is not None]
+    try:
+        return [
+            (entry.get("score_name"), entry.get("score_value"))
+            for entry in cell
+            if isinstance(entry, dict)
+        ]
+    except TypeError:
+        return []
+
+
 def _score_names(series, sample_size=5000):
     """Collect the score names present in an additional_scores column.
 
@@ -356,28 +377,16 @@ def _score_names(series, sample_size=5000):
     """
     names = set()
     for cell in series.head(sample_size):
-        if cell is None:
-            continue
-        try:
-            for entry in cell:
-                if isinstance(entry, dict) and entry.get("score_name"):
-                    names.add(str(entry["score_name"]))
-        except TypeError:
-            continue
+        names.update(str(name) for name, _ in _score_entries(cell) if name)
     return names
 
 
 def _extract_score(series, name):
     """Pull one named score out of every additional_scores cell, as a numeric series."""
     def pull(cell):
-        if cell is None:
-            return None
-        try:
-            for entry in cell:
-                if isinstance(entry, dict) and entry.get("score_name") == name:
-                    return entry.get("score_value")
-        except TypeError:
-            return None
+        for entry_name, value in _score_entries(cell):
+            if entry_name == name:
+                return value
         return None
 
     return pd.to_numeric(series.apply(pull), errors="coerce")
@@ -434,8 +443,9 @@ def draw_qpx_search_engine_scores(sub_section, plot_data, score_name):
         order=1,
         description=f"Distribution of <code>{score_name}</code> per run.",
         helptext=f"""
-            QPX stores engine scores as a free-form <code>additional_scores</code> list, so the
-            score shown is whichever the project actually carries -- here
+            QPX stores engine scores in <code>additional_scores</code>, whose score names
+            depend on the search engine, so the score shown is whichever the project
+            actually carries -- here
             <code>{score_name}</code>. Bin edges span the observed 1st-99th percentile
             range rather than a fixed scale, because score ranges differ by orders of
             magnitude between engines and between q-values, PEPs and raw scores.

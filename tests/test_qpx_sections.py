@@ -180,6 +180,22 @@ class TestSearchEngineScores:
         _, name = calculate_search_engine_scores(df)
         assert name == "andromeda_score"
 
+    def test_reads_scores_stored_as_a_struct(self):
+        """DIA-NN files hold one struct field per score, read by pandas as a dict."""
+        df = pd.DataFrame(
+            {
+                "run": ["r1"] * 4,
+                "additional_scores": [
+                    {"pg_qvalue": 0.01, "diann_cscore": v, "diann_evidence": None}
+                    for v in (0.2, 0.4, 0.6, 0.8)
+                ],
+                "posterior_error_probability": [0.1, 0.2, 0.3, 0.4],
+            }
+        )
+        data, name = calculate_search_engine_scores(df)
+        assert name == "diann_cscore"
+        assert sum(data["r1"].values()) > 0
+
     def test_falls_back_to_pep_then_qvalue(self):
         pep_only = pd.DataFrame(
             {"run": ["r1"] * 4, "posterior_error_probability": [0.1, 0.2, 0.3, 0.4]}
