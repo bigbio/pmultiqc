@@ -349,13 +349,10 @@ def _pick_score(id_df):
 
 
 def _score_entries(cell):
-    """
-    The (name, value) pairs of one additional_scores cell.
-
-    QPX writes the column as a list of score_name/score_value entries, or, for DIA-NN
-    and other converters with a fixed score set (QPX 1.3), as a struct with one field
-    per score, which pandas reads as a dict of name to value.
-    """
+    """Return the (name, value) pairs of one additional_scores cell."""
+    # QPX writes the column as a list of score_name/score_value entries, or, for DIA-NN
+    # and other converters with a fixed score set (QPX 1.3), as a struct with one field
+    # per score, which pandas reads as a dict of name to value.
     if cell is None:
         return []
     if isinstance(cell, dict):
