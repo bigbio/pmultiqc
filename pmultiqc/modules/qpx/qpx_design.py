@@ -209,6 +209,10 @@ def _conditions(sample_df_raw, accessions):
     if df.empty:
         return {}
 
+    # QPX >= 1.4 writes <characteristic>_accession beside a characteristic that has an
+    # ontology accession; it restates that characteristic, so it is never a condition.
+    df = df[[c for c in df.columns if c == "sample_accession" or not c.endswith("_accession")]]
+
     factors = [c for c in df.columns if c.startswith("factor_") and df[c].notna().any()]
     if factors:
         df = df[["sample_accession", *factors]].rename(

@@ -125,6 +125,19 @@ class TestBuildDesign:
             2: "spiked_compound=125 amol;cell_line=HeLa",
         }
 
+    def test_characteristic_accessions_are_not_conditions(self):
+        # QPX >= 1.4 writes the ontology accession of a characteristic as <name>_accession.
+        samples = _sample_df(spiked=("125 amol", "125 amol"))
+        samples["cell_line"] = ["K562", "HeLa"]
+        samples["cell_line_accession"] = ["CVCL_0004", "CVCL_0030"]
+        samples["organism_accession"] = ["NCBITaxon:9606"] * 2
+        sample_df, _ = build_design_from_parquet(_run_df(), samples)
+
+        assert dict(zip(sample_df["Sample"], sample_df["Condition"])) == {
+            1: "K562",
+            2: "HeLa",
+        }
+
     def test_no_varying_characteristic_falls_back_to_a_constant(self):
         sample_df, _ = build_design_from_parquet(
             _run_df(), _sample_df(spiked=("125 amol", "125 amol"))
