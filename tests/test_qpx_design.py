@@ -102,6 +102,29 @@ class TestBuildDesign:
             assert "=" in condition and ";" in condition
             assert "cell_line=" in condition and "spiked_compound=" in condition
 
+    def test_factor_columns_are_the_condition(self):
+        # QPX >= 1.4 keeps `factor value[X]` as factor_X beside characteristic X.
+        samples = _sample_df()
+        samples["cell_line"] = ["K562", "HeLa"]
+        samples["factor_spiked_compound"] = samples["spiked_compound"]
+        sample_df, _ = build_design_from_parquet(_run_df(), samples)
+
+        assert dict(zip(sample_df["Sample"], sample_df["Condition"])) == {
+            1: "12500 amol",
+            2: "125 amol",
+        }
+
+    def test_several_factors_are_named_without_prefix(self):
+        samples = _sample_df()
+        samples["factor_spiked_compound"] = samples["spiked_compound"]
+        samples["factor_cell_line"] = ["K562", "HeLa"]
+        sample_df, _ = build_design_from_parquet(_run_df(), samples)
+
+        assert dict(zip(sample_df["Sample"], sample_df["Condition"])) == {
+            1: "spiked_compound=12500 amol;cell_line=K562",
+            2: "spiked_compound=125 amol;cell_line=HeLa",
+        }
+
     def test_no_varying_characteristic_falls_back_to_a_constant(self):
         sample_df, _ = build_design_from_parquet(
             _run_df(), _sample_df(spiked=("125 amol", "125 amol"))
