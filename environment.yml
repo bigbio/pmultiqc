@@ -10,7 +10,7 @@ dependencies:
   - pyteomics
   - psims
   - pyopenms<=3.4.0
-  - sdrf-pipelines>=0.1.2
+  - sdrf-pipelines>=2.0.0
   - lxml
   - numpy>=1.23
   - pyarrow

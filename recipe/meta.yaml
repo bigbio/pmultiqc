@@ -28,7 +28,7 @@ requirements:
     - pandas >=1.5
     - pyteomics
     - pyopenms <=3.4.0
-    - sdrf-pipelines >=0.1.2
+    - sdrf-pipelines >=2.0.0
     - lxml
     - matplotlib-base
     - numpy >=1.23
