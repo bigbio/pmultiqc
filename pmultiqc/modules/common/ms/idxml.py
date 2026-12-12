@@ -8,7 +8,10 @@ from collections import OrderedDict
 from datetime import datetime
 
 import numpy as np
-from pyopenms import IdXMLFile
+try:
+    from pyopenms import IdXMLFile
+except ImportError as error:
+    raise ImportError('Reading idXML files needs pyopenms: pip install "pmultiqc[openms]"') from error
 
 from pmultiqc.modules.common.file_utils import file_prefix
 from pmultiqc.modules.common.histogram import Histogram

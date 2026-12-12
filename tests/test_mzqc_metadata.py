@@ -1,6 +1,9 @@
 """Regression tests for pipeline-specific mzQC metadata (issue #730)."""
 
+from datetime import datetime, timezone
+import importlib
 import json
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -87,6 +90,46 @@ def test_failed_replacement_preserves_previous_file(tmp_path, monkeypatch, capsy
     assert target.read_text(encoding="utf-8") == "previous export"
     assert "Successfully wrote" not in capsys.readouterr().out
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_creation_date_is_utc_rfc3339(tmp_path):
+    exporter = MzQcExporter("DIA-NN", {}, str(tmp_path), software_version="2.1.0")
+    metric = SimpleNamespace(
+        accession="MS:1003327", name="number of identified protein groups", value=7
+    )
+    path = exporter.export_to_file([metric])
+    creation_date = json.loads(Path(path).read_text(encoding="utf-8"))["mzQC"]["creationDate"]
+    assert creation_date.endswith("Z")
+    parsed = datetime.fromisoformat(creation_date.replace("Z", "+00:00"))
+    assert parsed.tzinfo == timezone.utc
+
+    from pmultiqc.export.mzqc_writer import MzQCExporter as WriterExporter
+
+    writer_doc = WriterExporter().generate_mzqc("run1", {}, {})
+    writer_date = writer_doc["mzQC"]["creationDate"]
+    assert writer_date.endswith("Z")
+    parsed_writer = datetime.fromisoformat(writer_date.replace("Z", "+00:00"))
+    assert parsed_writer.tzinfo == timezone.utc
+
+
+def test_export_validation_module_imports_safely(tmp_path):
+    mod = importlib.import_module("pmultiqc.export.validation")
+    assert callable(mod.validate_mzqc_file)
+
+    for name, payload in [("malformed.mzQC", "{"), ("non_object.mzQC", "[]")]:
+        bad_file = tmp_path / name
+        bad_file.write_text(payload, encoding="utf-8")
+        assert mod.validate_mzqc_file(bad_file) is False
+
+
+def test_cli_import_has_no_multiqc_utils_deprecation_warning():
+    import pmultiqc.cli as cli_mod
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DeprecationWarning)
+        importlib.reload(cli_mod)
+    assert not [w for w in caught if "multiqc.utils" in str(w.message)]
+
 
 
 @pytest.mark.parametrize("version", ["1.8.1", None])

@@ -77,9 +77,17 @@ def test_real_dia_inputs_keep_software_identity_and_metrics(
     from pmultiqc.export.mzqc_exporter import MzQcExporter, to_json_safe
     from pmultiqc.modules.common import dia_utils
     from pmultiqc.modules.diann import diann
-    from pmultiqc.modules.quantms import quantms
 
-    module_source = diann if pipeline == "diann" else quantms
+    if not with_ms_info:
+        # Without ms_info the spectra come from mzML, which needs pyopenms.
+        pytest.importorskip("pyopenms")
+    if pipeline == "quantms":
+        pytest.importorskip("pyopenms")
+        from pmultiqc.modules.quantms import quantms
+
+        module_source = quantms
+    else:
+        module_source = diann
     # Readers, preprocessing, statistics and version parsing all run unchanged.
     monkeypatch.setattr(dia_utils, "_draw_diann_plots", lambda *args: None)
     for name in (

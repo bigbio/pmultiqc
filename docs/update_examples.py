@@ -1,137 +1,206 @@
 import argparse
+import gzip
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import time
-import urllib
-import urllib.request
+import zipfile
 from ftplib import FTP
 from pathlib import Path
 from urllib.parse import urlparse
 
+import requests
 from tqdm import tqdm
 
 from pmultiqc.modules.common.file_utils import extract_files
 
 
-def download_file(url, save_path, max_retries=3, backoff_factor=2):
+def _validate_downloaded_file(filepath: str, expected_name: str | None = None) -> None:
+    """Verify non-empty file and archive integrity for .zip / .gz downloads."""
+    if not os.path.isfile(filepath) or os.path.getsize(filepath) == 0:
+        raise IOError(f"Downloaded file is empty or missing: {filepath}")
+    check_name = expected_name or filepath
+    if check_name.endswith(".zip"):
+        with zipfile.ZipFile(filepath, "r") as zf:
+            bad_member = zf.testzip()
+            if bad_member is not None:
+                raise zipfile.BadZipFile(f"Corrupt ZIP member: {bad_member}")
+    elif check_name.endswith(".gz"):
+        with gzip.open(filepath, "rb") as gz:
+            while gz.read(1024 * 1024):
+                pass
+
+
+def _retry_sleep(attempt: int, backoff_factor: float) -> None:
+    """Sleep with capped exponential backoff plus jitter."""
+    jitter = secrets.randbelow(2000) / 1000.0
+    sleep_time = min(30.0, 1.5 * (backoff_factor ** (attempt - 1))) + jitter
+    print(f"Retrying in {sleep_time:.1f} seconds...")
+    time.sleep(sleep_time)
+
+
+def _stream_https_to_file(
+    url: str,
+    part_path: str,
+    filename: str,
+    timeout: int = 60,
+    verify_ssl: bool = True,
+) -> None:
+    """Stream an HTTPS resource with explicit timeouts and Content-Length verification."""
+    with requests.get(
+        url,
+        headers={"User-Agent": "pmultiqc-ci/1.0"},
+        stream=True,
+        timeout=(30, timeout),
+        verify=verify_ssl,
+    ) as resp:
+        resp.raise_for_status()
+        total_header = resp.headers.get("Content-Length")
+        total_size = int(total_header) if total_header and total_header.isdigit() else None
+        received = 0
+        with open(part_path, "wb") as out_f, tqdm(
+            total=total_size, unit="B", unit_scale=True, desc=filename
+        ) as pbar:
+            for chunk in resp.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                out_f.write(chunk)
+                received += len(chunk)
+                pbar.update(len(chunk))
+        if total_size is not None and received < total_size:
+            raise IOError(
+                f"Incomplete download from {url}: received {received} of {total_size} bytes"
+            )
+
+
+def _stream_ftp_to_file(ftp_host: str, ftp_path: str, part_path: str, filename: str) -> None:
+    """Stream an FTP resource to a temporary file and check advertised size when present."""
+    with FTP(ftp_host, timeout=60) as ftp:
+        ftp.login()
+        total_size = ftp.size(ftp_path)
+        received = 0
+        with open(part_path, "wb") as out_f, tqdm(
+            total=total_size, unit="B", unit_scale=True, desc=filename
+        ) as pbar:
+            def _write_chunk(data: bytes) -> None:
+                nonlocal received
+                out_f.write(data)
+                received += len(data)
+                pbar.update(len(data))
+
+            ftp.retrbinary(f"RETR {ftp_path}", _write_chunk)
+        if total_size is not None and received < total_size:
+            raise IOError(
+                f"Incomplete FTP download for {filename}: "
+                f"received {received} of {total_size} bytes"
+            )
+
+
+def _download_https_with_retries(
+    url: str,
+    local_filepath: str,
+    max_retries: int,
+    backoff_factor: float,
+) -> Exception | None:
+    """Attempt HTTPS download with retries and integrity checks; returns None on success."""
+    filename = os.path.basename(local_filepath)
+    part_filepath = f"{local_filepath}.part"
+    last_err: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            print(f"[Attempt {attempt}/{max_retries}] Trying HTTPS download: {url}")
+            try:
+                _stream_https_to_file(url, part_filepath, filename, verify_ssl=True)
+            except requests.exceptions.SSLError:
+                print(
+                    "⚠️ SSL certificate verification failed; "
+                    "retrying with unverified SSL for this request..."
+                )
+                _stream_https_to_file(url, part_filepath, filename, verify_ssl=False)
+
+            _validate_downloaded_file(part_filepath, expected_name=filename)
+            os.replace(part_filepath, local_filepath)
+            print(f"✅ HTTPS download complete: {filename}")
+            return None
+        except (requests.RequestException, OSError, zipfile.BadZipFile) as http_err:
+            last_err = http_err
+            if os.path.exists(part_filepath):
+                os.remove(part_filepath)
+            print(f"⚠️ HTTPS attempt {attempt} failed: {http_err}")
+            if attempt < max_retries:
+                _retry_sleep(attempt, backoff_factor)
+    return last_err
+
+
+def _download_ftp_with_retries(
+    ftp_host: str,
+    ftp_path: str,
+    local_filepath: str,
+    max_retries: int,
+    backoff_factor: float,
+) -> Exception | None:
+    """Attempt FTP fallback download with retries and integrity checks; returns None on success."""
+    filename = os.path.basename(local_filepath)
+    part_filepath = f"{local_filepath}.part"
+    last_err: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            print(f"[Attempt {attempt}/{max_retries}] Trying FTP download: {ftp_host}{ftp_path}")
+            _stream_ftp_to_file(ftp_host, ftp_path, part_filepath, filename)
+            _validate_downloaded_file(part_filepath, expected_name=filename)
+            os.replace(part_filepath, local_filepath)
+            print(f"✅ FTP download complete: {filename}")
+            return None
+        except (OSError, zipfile.BadZipFile, EOFError) as ftp_err:
+            last_err = ftp_err
+            if os.path.exists(part_filepath):
+                os.remove(part_filepath)
+            print(f"⚠️ FTP attempt {attempt} failed: {ftp_err}")
+            if attempt < max_retries:
+                _retry_sleep(attempt, backoff_factor)
+    return last_err
+
+
+def download_file(url, save_path, max_retries=8, backoff_factor=1.8, cache_dir=None):
     parsed_url = urlparse(url)
+    if parsed_url.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed_url.scheme!r}")
     filename = os.path.basename(parsed_url.path)
     local_filepath = os.path.join(save_path, filename)
     Path(save_path).mkdir(parents=True, exist_ok=True)
 
-    ftp_url = url.replace("https://", "ftp://", 1)
-    ftp_parsed = urlparse(ftp_url)
-    ftp_host = ftp_parsed.hostname
-    ftp_path = ftp_parsed.path
-
-    # Only hosts that actually serve FTP are worth trying. Without this, an HTTPS-only
-    # host (e.g. a GitHub-hosted asset) burns three connection timeouts plus backoff
-    # before reaching the HTTPS path that was always going to be the working one.
-    ftp_available = bool(ftp_host) and ftp_host.startswith("ftp.")
-
-    # -------- Try FTP first --------
-    for attempt in range(1, max_retries + 1 if ftp_available else 1):
-        try:
-            print(f"[Attempt {attempt}] Trying FTP download: {ftp_host}{ftp_path}")
-            ftp = FTP(ftp_host, timeout=30)
-            ftp.login()
-            total_size = ftp.size(ftp_path)
-
-            with open(local_filepath, "wb") as f, tqdm(
-                total=total_size, unit="B", unit_scale=True, desc=filename
-            ) as pbar:
-
-                def callback(data):
-                    f.write(data)
-                    pbar.update(len(data))
-
-                ftp.retrbinary(f"RETR {ftp_path}", callback)
-
-            ftp.quit()
-            print(f"✅ FTP download complete: {filename}")
-            return  # success
-        except Exception as ftp_err:
-            print(f"⚠️ FTP attempt {attempt} failed: {ftp_err}")
-            if attempt < max_retries:
-                sleep_time = backoff_factor**attempt
-                print(f"Retrying in {sleep_time} seconds...")
-                time.sleep(sleep_time)
-            else:
-                print("FTP download failed after maximum retries. Trying HTTPS...")
-
-    # -------- Try HTTPS fallback --------
-    for attempt in range(1, max_retries + 1):
-        try:
-            print(f"[Attempt {attempt}] Trying HTTPS download: {url}")
-
-            def reporthook(block_num, block_size, total_size):
-                if reporthook.pbar is None:
-                    reporthook.pbar = tqdm(
-                        total=total_size, unit="B", unit_scale=True, desc=filename
-                    )
-                downloaded = block_num * block_size
-                reporthook.pbar.update(downloaded - reporthook.pbar.n)
-
-            reporthook.pbar = None
-
-            # Try with default SSL context first
+    # Reuse a pre-fetched file from --cache-dir when available and valid.
+    if cache_dir:
+        cached_file = os.path.join(cache_dir, filename)
+        if os.path.isfile(cached_file):
             try:
-                urllib.request.urlretrieve(url, local_filepath, reporthook)
-            except urllib.error.URLError as ssl_err:
-                import ssl
+                _validate_downloaded_file(cached_file, expected_name=filename)
+                shutil.copy2(cached_file, local_filepath)
+                print(f"✅ Restored from cache: {filename}")
+                return
+            except (OSError, zipfile.BadZipFile) as cache_err:
+                print(
+                    f"⚠️ Cached file {cached_file} failed validation ({cache_err}); "
+                    "re-downloading..."
+                )
 
-                # Check if this is specifically an SSL certificate error
-                if isinstance(ssl_err.reason, ssl.SSLError) and "CERTIFICATE_VERIFY_FAILED" in str(
-                    ssl_err.reason
-                ):
-                    print(
-                        "⚠️ SSL certificate verification failed, trying with SSL context that bypasses verification..."
-                    )
-                    print(
-                        "🔓 WARNING: This bypasses SSL certificate verification and reduces security!"
-                    )
+    last_err = _download_https_with_retries(url, local_filepath, max_retries, backoff_factor)
+    if last_err is None:
+        return
 
-                    # Store original opener to restore later
-                    original_opener = urllib.request._opener
+    ftp_host = parsed_url.hostname
+    if ftp_host and ftp_host.startswith("ftp."):
+        print("HTTPS download failed after maximum retries. Trying FTP fallback...")
+        last_err = _download_ftp_with_retries(
+            ftp_host, parsed_url.path, local_filepath, max_retries, backoff_factor
+        )
+        if last_err is None:
+            return
 
-                    try:
-                        # Create SSL context that bypasses certificate verification
-                        ssl_context = ssl.create_default_context()
-                        ssl_context.check_hostname = False
-                        ssl_context.verify_mode = ssl.CERT_NONE
-
-                        # Create opener with custom SSL context
-                        opener = urllib.request.build_opener(
-                            urllib.request.HTTPSHandler(context=ssl_context)
-                        )
-                        urllib.request.install_opener(opener)
-
-                        # Retry with SSL context that bypasses verification
-                        urllib.request.urlretrieve(url, local_filepath, reporthook)
-                    finally:
-                        # Restore original opener to limit scope of changes
-                        if original_opener:
-                            urllib.request.install_opener(original_opener)
-                        else:
-                            urllib.request.install_opener(urllib.request.build_opener())
-                else:
-                    raise ssl_err
-            if reporthook.pbar:
-                reporthook.pbar.close()
-
-            print(f"✅ HTTPS download complete: {filename}")
-            return  # success
-        except Exception as http_err:
-            print(f"⚠️ HTTPS attempt {attempt} failed: {http_err}")
-            if attempt < max_retries:
-                sleep_time = backoff_factor**attempt
-                print(f"Retrying in {sleep_time} seconds...")
-                time.sleep(sleep_time)
-            else:
-                print("❌ All download attempts failed.")
-                raise http_err
+    print("❌ All download attempts failed.")
+    raise last_err
 
 
 def delete_old_examples(folder_path):
@@ -206,7 +275,7 @@ def run_pmultiqc(download_path, report_path, plugin_type):
     subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def new_examples(config_file, project_accession=None):
+def new_examples(config_file, project_accession=None, cache_dir=None):
 
     if not os.path.exists(config_file):
         print(f"Error: config file {config_file} does not exist!")
@@ -260,7 +329,7 @@ def new_examples(config_file, project_accession=None):
         try:
             for url in urls:
                 print(f"Downloading: {url}")
-                download_file(url, download_path)
+                download_file(url, download_path, cache_dir=cache_dir)
 
             extract_files(download_path)
 
@@ -293,9 +362,15 @@ def main():
         default="docs/config.json",
         help="Path to config.json file (default: docs/config.json)",
     )
+    parser.add_argument(
+        "--cache-dir",
+        type=str,
+        default=None,
+        help="Optional directory with pre-fetched dataset archives to reuse before downloading",
+    )
     args = parser.parse_args()
 
-    new_examples(args.config, args.project)
+    new_examples(args.config, args.project, cache_dir=args.cache_dir)
 
 
 if __name__ == "__main__":

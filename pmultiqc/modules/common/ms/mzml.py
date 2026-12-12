@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 from datetime import datetime
-from pyopenms import MzMLFile, MSExperiment
+try:
+    from pyopenms import MzMLFile, MSExperiment
+except ImportError as error:
+    raise ImportError('Reading mzML files needs pyopenms: pip install "pmultiqc[openms]"') from error
 import pandas as pd
 import numpy as np
 
@@ -270,6 +273,7 @@ class MzMLReader(BaseParser):
         ms1_bpc = {k: v for k, v in ms1_bpc.items() if v is not None}
         ms1_peaks = {k: v for k, v in ms1_peaks.items() if v is not None}
         ms1_general_stats = {k: v for k, v in ms1_general_stats.items() if v is not None}
+        current_sum_by_run = {k: v for k, v in current_sum_by_run.items() if v is not None}
 
         self.ms1_tic = ms1_tic
         self.ms1_bpc = ms1_bpc

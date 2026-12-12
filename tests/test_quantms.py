@@ -3,6 +3,8 @@ import os
 
 import pytest
 
+pytest.importorskip("pyopenms")
+
 from pmultiqc.modules.common.ms.idxml import IdXMLReader
 
 TEST_DATA_DIR = os.path.join(os.path.dirname(__file__), "resources")

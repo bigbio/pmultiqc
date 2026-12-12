@@ -26,6 +26,9 @@
 pip install pmultiqc
 ```
 
+quantms results, mzML and idXML files need `pyopenms`, which is not installed by default:
+`pip install "pmultiqc[openms]"`. Plugins that read only tables work without it.
+
 To also write the QC metrics as an [mzQC](https://github.com/HUPO-PSI/mzQC) file next to the report,
 install the optional `pymzqc` dependency with `pip install "pmultiqc[mzqc]"`. Without it the mzQC step
 is skipped and the report is produced as usual.

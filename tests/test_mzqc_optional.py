@@ -93,6 +93,8 @@ class TestWithoutPymzqc:
         """Nothing that exports mzQC may import mzqc at module level."""
         if module_name.startswith("pmultiqc.modules."):
             pytest.importorskip("multiqc")
+        if module_name == "pmultiqc.modules.quantms.quantms":
+            pytest.importorskip("pyopenms")
         result = subprocess.run(
             [sys.executable, "-c", _IMPORT_WITHOUT_PYMZQC, module_name],
             capture_output=True,

@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
 
@@ -29,7 +29,15 @@ jobs:
           try:
               with open('docs/config.json', 'r') as f:
                   config = json.load(f)
-              projects = [{'accession': p['accession'], 'path': p['path']} for p in config.get('projects', [])]
+              projects = [
+                  {
+                      'accession': p['accession'],
+                      'path': p['path'],
+                      'urls': '\n'.join(p.get('urls', [])),
+                      'insecure': 'true' if any('proteobench.cubimed.rub.de' in u for u in p.get('urls', [])) else 'false',
+                  }
+                  for p in config.get('projects', [])
+              ]
               matrix = json.dumps({'include': projects})
               with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
                   f.write(f'matrix={matrix}\n')
@@ -50,9 +58,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Python 3.10
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
 
       - name: Install dependencies
         run: |
@@ -61,9 +71,16 @@ jobs:
           pip install "."
           pip install pytest pytest-cov
 
+      - name: Fetch dataset for ${{ matrix.accession }}
+        uses: ./.github/actions/fetch-dataset
+        with:
+          dest: "./data_cache"
+          urls: ${{ matrix.urls }}
+          insecure: ${{ matrix.insecure }}
+
       - name: Run update script for ${{ matrix.accession }}
         run: |
-          python docs/update_examples.py --project "${{ matrix.accession }}"
+          python docs/update_examples.py --project "${{ matrix.accession }}" --cache-dir "./data_cache"
 
       - name: Prepare artifact for upload
         run: |
