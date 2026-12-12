@@ -188,7 +188,11 @@ def _as_int(value, default):
 
 
 def _conditions(sample_df_raw, accessions):
-    """Derive a Condition per sample from the characteristics that actually vary.
+    """Derive a Condition per sample from its factors, else the characteristics that vary.
+
+    QPX >= 1.4 writes each SDRF ``factor value[X]`` as ``factor_X`` beside the
+    characteristic of the same name. The factors are the design's conditions, so
+    when the sample view has them only they are used, named without the prefix.
 
     quantms design files put a plain characteristic value in MSstats_Condition (e.g.
     the cell line). We mirror that: a single varying characteristic is used as-is,
@@ -204,6 +208,16 @@ def _conditions(sample_df_raw, accessions):
     df = df[df["sample_accession"].notna()]
     if df.empty:
         return {}
+
+    # QPX >= 1.4 writes <characteristic>_accession beside a characteristic that has an
+    # ontology accession; it restates that characteristic, so it is never a condition.
+    df = df[[c for c in df.columns if c == "sample_accession" or not c.endswith("_accession")]]
+
+    factors = [c for c in df.columns if c.startswith("factor_") and df[c].notna().any()]
+    if factors:
+        df = df[["sample_accession", *factors]].rename(
+            columns={c: c[len("factor_") :] for c in factors}
+        )
 
     varying = [
         column
