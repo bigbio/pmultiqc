@@ -194,6 +194,25 @@ class TestProteinQuantTable:
         assert rows["P1"]["A"] == float(np.log10(900.0))
         assert rows["P1"]["B"] == float(np.log10(800.0))
 
+    def test_condition_columns_follow_the_tmt_channel(self):
+        # One TMT run: channel TMT126 is sample 1 (condition A), TMT135N sample 2 (B).
+        pg = pd.DataFrame(
+            {
+                "run": ["r1", "r1"],
+                "anchor_protein": ["P1", "P1"],
+                "label": ["TMT126", "TMT135N"],
+                "intensity": [900.0, 100.0],
+            }
+        )
+        sample_df = pd.DataFrame({"Sample": [1, 2], "Condition": ["A", "B"]})
+        file_df = pd.DataFrame({"Sample": [1, 2], "Run": ["r1", "r1"], "Label": [1, 18]})
+
+        table, _ = create_qpx_protein_table(pg, None, sample_df, file_df)
+
+        row = next(iter(table.values()))
+        assert row["A"] == float(np.log10(900.0))
+        assert row["B"] == float(np.log10(100.0))
+
     def test_returns_none_without_usable_data(self):
         assert create_qpx_protein_table(None, None, None, None) == (None, None)
         assert create_qpx_protein_table(pd.DataFrame(), None, None, None) == (None, None)
@@ -209,6 +228,16 @@ class TestProteinIntensity:
 
         assert set(by_run) == {"r1", "r2"}
         assert set(by_sample) == {"Sample 1", "Sample 2"}
+
+    def test_by_sample_follows_the_tmt_channel(self):
+        pg = pd.DataFrame(
+            {"run": ["r1", "r1"], "label": ["TMT126", "TMT131N"], "intensity": [2.0**20, 2.0**10]}
+        )
+        file_df = pd.DataFrame({"Sample": [1, 2], "Run": ["r1", "r1"], "Label": [1, 10]})
+
+        _, by_sample = get_protein_intensity(pg, file_df)
+
+        assert by_sample == {"Sample 1": [20.0], "Sample 2": [10.0]}
 
     def test_by_run_only_without_design(self):
         by_run, by_sample = get_protein_intensity(_pg_df(), pd.DataFrame())

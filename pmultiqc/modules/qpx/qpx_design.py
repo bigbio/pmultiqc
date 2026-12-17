@@ -29,8 +29,8 @@ log = get_logger("pmultiqc.modules.qpx.qpx_design")
 CHANNEL_TO_LABEL = {
     "TMT126": 1, "TMT127N": 2, "TMT127C": 3, "TMT128N": 4, "TMT128C": 5,
     "TMT129N": 6, "TMT129C": 7, "TMT130N": 8, "TMT130C": 9, "TMT131": 10,
-    "TMT131C": 11, "TMT132N": 12, "TMT132C": 13, "TMT133N": 14, "TMT133C": 15,
-    "TMT134N": 16,
+    "TMT131N": 10, "TMT131C": 11, "TMT132N": 12, "TMT132C": 13, "TMT133N": 14,
+    "TMT133C": 15, "TMT134N": 16, "TMT134C": 17, "TMT135N": 18,
     "ITRAQ113": 1, "ITRAQ114": 2, "ITRAQ115": 3, "ITRAQ116": 4,
     "ITRAQ117": 5, "ITRAQ118": 6, "ITRAQ119": 7, "ITRAQ121": 8,
 }
@@ -82,7 +82,7 @@ def build_design_from_parquet(run_df, sample_df_raw):
                     # form the group, so the sample number stands in for it.
                     "FractionGroup": number,
                     "Fraction": fraction,
-                    "Label": _label_number(entry.get("label")),
+                    "Label": label_number(entry.get("label")),
                     "Sample": number,
                     "Filename": filename,
                     "Run": file_prefix(run_file_name),
@@ -164,7 +164,7 @@ def _number_samples(accessions):
     return {accession: i for i, accession in enumerate(accessions, start=1)}
 
 
-def _label_number(label):
+def label_number(label):
     """Map a quantms.io label ('LFQ', 'TMT126', ...) to its numeric channel."""
     if label is None:
         return 1

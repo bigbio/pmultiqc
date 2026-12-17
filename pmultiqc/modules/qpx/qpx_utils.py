@@ -9,6 +9,7 @@ from pmultiqc.modules.common.plots.general import (
 from pmultiqc.modules.common.common_utils import (
     cal_miss_cleavages
 )
+from pmultiqc.modules.qpx.qpx_design import label_number
 
 
 # Initialise the module logger via centralized logger
@@ -94,14 +95,7 @@ def get_pep_intensity(pep_table, sdrf_file_df):
 
     pep_table = pep_table[pep_table["intensity"] > 0].drop(columns=["intensities"])
 
-    tmt_to_label = {
-        'TMT126': 1, 'TMT127N': 2, 'TMT127C': 3, 'TMT128N': 4, 'TMT128C': 5, 
-        'TMT129N': 6, 'TMT129C': 7, 'TMT130N': 8, 'TMT130C': 9, 'TMT131': 10,
-        'TMT131C': 11, 'TMT132N': 12, 'TMT132C': 13, 'TMT133N': 14, 'TMT133C': 15, 'TMT134N': 16
-    }
-
-    pep_table["Label"] = pep_table["channel"].map(tmt_to_label)
-    pep_table["Label"] = pep_table["Label"].fillna(1).astype(int).astype(str)
+    pep_table["Label"] = pep_table["channel"].map(label_number).astype(str)
 
     if sdrf_file_df.empty:
         log.info("No SDRF found, displaying pep_intensity according to run")

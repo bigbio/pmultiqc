@@ -29,7 +29,9 @@ QPX_COLUMNS = {
         "grouped_runs", "global_qvalue",
         "intensity", "is_decoy",
         # Optional (absent in older writers); skipped automatically when missing.
-        "contaminant"
+        "contaminant",
+        # Isobaric channel of the intensity, so it reaches the sample of that channel.
+        "label"
     ],
     "feature": [
         "feature_id", "sequence", "peptidoform",

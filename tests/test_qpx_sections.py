@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from pmultiqc.modules.qpx.qpx_io import has_data
 from pmultiqc.modules.qpx.qpx_mass_error import calculate_mass_error
@@ -325,6 +326,34 @@ class TestPeptideTableAndStd:
 
         assert set(result) == {"A"}
         assert len(result["A"]) == 2, "one std per peptidoform"
+
+    def test_intensity_std_follows_the_tmt_channel(self):
+        # Two TMT runs; in each, TMT126 is a condition-A sample and TMT127N a B sample.
+        feature = pd.DataFrame(
+            {
+                "run": ["r1", "r2"],
+                "peptidoform": ["A", "A"],
+                "intensities": [
+                    [
+                        {"label": "TMT126", "intensity": 2.0**10},
+                        {"label": "TMT127N", "intensity": 2.0**20},
+                    ],
+                    [
+                        {"label": "TMT126", "intensity": 2.0**12},
+                        {"label": "TMT127N", "intensity": 2.0**20},
+                    ],
+                ],
+            }
+        )
+        sample_df = pd.DataFrame({"Sample": [1, 2, 3, 4], "Condition": ["A", "B", "A", "B"]})
+        file_df = pd.DataFrame(
+            {"Sample": [1, 2, 3, 4], "Run": ["r1", "r1", "r2", "r2"], "Label": [1, 2, 1, 2]}
+        )
+
+        result = calculate_intensity_std(feature, sample_df, file_df)
+
+        assert result["A"] == [pytest.approx(np.sqrt(2.0))]
+        assert result["B"] == [0.0]
 
 
 class TestContaminantsZeroSignal:
