@@ -210,12 +210,10 @@ def _merge_key(frame, column):
 
 
 def _join_samples(df, file_df, channel=None):
-    """*df* joined to the design Sample (as str) of each row's run.
-
-    An isobaric run holds one sample per channel. When the rows carry their quantms.io
-    label in column *channel* and the design has a Label, a row joins only the sample of
-    its channel; joining on the run alone gives every channel to every sample of the run.
-    """
+    """*df* joined to the design Sample (as str) of each row's run and channel."""
+    # An isobaric run holds one sample per channel. When the rows carry their quantms.io
+    # label in column *channel* and the design has a Label, a row joins only the sample of
+    # its channel; joining on the run alone gives every channel to every sample of the run.
     keys = ["Run"]
     if channel is not None and "Label" in file_df.columns:
         df = df.assign(Label=df[channel].map(label_number).astype(str))
