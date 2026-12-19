@@ -79,7 +79,9 @@ def get_unimod_mod_qpx(modifis, unimod_data):
         else:
             mod_list.append(acc.upper())
 
-    return ",".join(set(mod_list)) if mod_list else "Unmodified"
+    # Sorted: the order of a set changes with the hash seed and the insertion order, which
+    # would give one peptide several keys and count it more than once.
+    return ",".join(sorted(set(mod_list))) if mod_list else "Unmodified"
 
 
 def get_pep_intensity(pep_table, sdrf_file_df):
