@@ -94,7 +94,7 @@ def create_qpx_protein_table(pg_df, feature_df, sample_df, file_df):
             "format": "{:,.2e}",
         }
 
-    condition_columns = _add_condition_intensities(table_dict, df, sample_df, file_df)
+    condition_columns = _add_condition_intensities(table_dict, _per_unit(df), sample_df, file_df)
     for condition in condition_columns:
         headers[condition] = {
             "title": condition,
@@ -209,6 +209,12 @@ def _merge_key(frame, column):
     return out
 
 
+def _per_unit(df):
+    """The pg rows of *df* with each quantity once, under the first run of its unit."""
+    # The fractions of a sample share one quantity, which would otherwise count once per fraction.
+    return df[df["unit_first"]] if "unit_first" in df.columns else df
+
+
 def _join_samples(df, file_df, channel=None):
     """*df* joined to the design Sample (as str) of each row's run and channel."""
     # An isobaric run holds one sample per channel. When the rows carry their quantms.io
@@ -273,7 +279,7 @@ def get_protein_intensity(pg_df, sdrf_file_df):
         return [by_run, by_sample]
 
     channel = "label" if "label" in pg_df.columns else None
-    df = pg_df[["run", "intensity"] + ([channel] if channel else [])].copy()
+    df = pg_df[[c for c in ("run", "intensity", channel, "unit_first") if c in pg_df.columns]].copy()
     df["intensity"] = pd.to_numeric(df["intensity"], errors="coerce")
     df = df[df["intensity"] > 0]
     if df.empty:
@@ -284,7 +290,7 @@ def get_protein_intensity(pg_df, sdrf_file_df):
 
     if sdrf_file_df is not None and not getattr(sdrf_file_df, "empty", True):
         if {"Sample", "Run"}.issubset(sdrf_file_df.columns):
-            merged = _join_samples(df, sdrf_file_df, channel)
+            merged = _join_samples(_per_unit(df), sdrf_file_df, channel)
 
             for sample, group in merged.groupby("Sample", sort=True):
                 by_sample[f"Sample {str(sample)}"] = stat_pep_intensity(group["intensity"])

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+from multiqc import config
 
 from pmultiqc.modules.qpx.qpx_heatmap import (
     INTENSITY_REFERENCE,
@@ -13,6 +14,7 @@ from pmultiqc.modules.qpx.qpx_heatmap import (
     _variance_scores,
     calculate_qpx_heatmap,
 )
+from pmultiqc.modules.qpx.qpx_io import parse_qpx_parquet
 from pmultiqc.modules.qpx.qpx_quant import (
     create_qpx_protein_table,
     get_protein_intensity,
@@ -311,3 +313,31 @@ class TestRunStatWithoutModifications:
         assert stat["peptide_num"] == 2
         assert stat["modified_peptide_num"] == 0
         assert data["modified_peps"] == set()
+
+
+class TestPgQuantificationUnits:
+    def test_a_unit_counts_once_per_sample(self, tmp_path, monkeypatch):
+        # Sample 1 has two fractions quantified together, sample 2 one run; both condition A.
+        monkeypatch.setattr(config, "kwargs", {**getattr(config, "kwargs", {}), "remove_decoy": False})
+        path = tmp_path / "pg.parquet"
+        pd.DataFrame(
+            {
+                "pg_accessions": [["P1"], ["P1"]],
+                "anchor_protein": ["P1", "P1"],
+                "grouped_runs": [["s1_f1.mzML", "s1_f2.mzML"], ["s2_f1.mzML"]],
+                "label": ["LFQ", "LFQ"],
+                "intensity": [2.0**6, 2.0**8],
+            }
+        ).to_parquet(path)
+        pg = parse_qpx_parquet(str(path), "pg")
+        sample_df = pd.DataFrame({"Sample": [1, 2], "Condition": ["A", "A"]})
+        file_df = pd.DataFrame(
+            {"Sample": [1, 1, 2], "Run": ["s1_f1", "s1_f2", "s2_f1"], "Label": [1, 1, 1]}
+        )
+
+        by_run, by_sample = get_protein_intensity(pg, file_df)
+        table, _ = create_qpx_protein_table(pg, None, sample_df, file_df)
+
+        assert by_run == {"s1_f1": [6.0], "s1_f2": [6.0], "s2_f1": [8.0]}
+        assert by_sample == {"Sample 1": [6.0], "Sample 2": [8.0]}
+        assert next(iter(table.values()))["A"] == float(np.log10((2.0**6 + 2.0**8) / 2))

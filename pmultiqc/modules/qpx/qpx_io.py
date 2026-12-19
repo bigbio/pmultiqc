@@ -178,6 +178,9 @@ def parse_qpx_parquet(file_path, qpx_type):
     # pg: grouped_runs --> run
     if "grouped_runs" in df.columns:
         df = df.explode("grouped_runs")
+        # A pg quantity is that of its whole unit, the runs of grouped_runs, and appears under
+        # each of them; unit_first marks one run per quantity for the statistics by sample.
+        df["unit_first"] = ~df.index.duplicated()
         df["run"] = df["grouped_runs"].apply(file_prefix)
 
         df = df.drop(
