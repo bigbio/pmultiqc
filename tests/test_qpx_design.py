@@ -7,7 +7,7 @@ from pmultiqc.modules.qpx.qpx_design import (
     _conditions,
     _number_samples,
     build_design_from_parquet,
-    label_number,
+    plex_channels,
 )
 
 
@@ -212,16 +212,18 @@ class TestHelpers:
     def test_number_samples_falls_back_when_no_digits(self):
         assert _number_samples(["alpha", "beta"]) == {"alpha": 1, "beta": 2}
 
-    def test_label_number(self):
-        assert label_number("LFQ") == 1
-        assert label_number(None) == 1
-        assert label_number("TMT126") == 1
-        assert label_number("TMT131C") == 11
-        assert label_number("TMT131N") == 10
-        assert label_number("TMT134C") == 17
-        assert label_number("TMT135N") == 18
-        assert label_number("3") == 3
-        assert label_number("something-unknown") == 1
+    def test_plex_channels(self):
+        tmt18 = ["TMT126", "TMT131N", "TMT134C", "TMT135N"]
+        assert plex_channels(["LFQ"]) == {"LFQ": 1}
+        assert plex_channels(tmt18) == {"TMT126": 1, "TMT131N": 10, "TMT134C": 17, "TMT135N": 18}
+        # A channel's number depends on its plex, found from all the labels of the run.
+        assert plex_channels(["TMT126", "TMT127", "TMT131"])["TMT131"] == 6
+        assert plex_channels(["TMT127N", "TMT131"])["TMT131"] == 10
+        assert plex_channels(["ITRAQ114", "ITRAQ117"]) == {"ITRAQ114": 1, "ITRAQ117": 4}
+        assert plex_channels(["ITRAQ113", "ITRAQ114"])["ITRAQ114"] == 2
+        assert plex_channels(["SILAC light", "SILAC heavy"]) == {"SILAC light": 1, "SILAC heavy": 2}
+        # A label outside the channel map has no channel.
+        assert plex_channels(["TMT126", "something-unknown"]) == {"TMT126": 1}
 
     def test_conditions_ignores_accession_columns(self):
         # sample_accession varies by definition; it must not become the Condition.

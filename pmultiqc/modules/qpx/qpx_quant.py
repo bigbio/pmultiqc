@@ -21,7 +21,7 @@ from pmultiqc.modules.common.plots.general import (
     stat_pep_intensity,
 )
 from pmultiqc.modules.core.section_groups import add_sub_section
-from pmultiqc.modules.qpx.qpx_design import label_number
+from pmultiqc.modules.qpx.qpx_design import with_channel_label
 
 
 log = get_logger("pmultiqc.modules.qpx.qpx_quant")
@@ -216,7 +216,7 @@ def _join_samples(df, file_df, channel=None):
     # its channel; joining on the run alone gives every channel to every sample of the run.
     keys = ["Run"]
     if channel is not None and "Label" in file_df.columns:
-        df = df.assign(Label=df[channel].map(label_number).astype(str))
+        df = with_channel_label(df, "run", channel)
         file_df = file_df.assign(Label=file_df["Label"].astype(str))
         keys.append("Label")
     design = _merge_key(file_df[["Sample", *keys]].drop_duplicates(), "Sample")

@@ -239,6 +239,26 @@ class TestProteinIntensity:
 
         assert by_sample == {"Sample 1": [20.0], "Sample 2": [10.0]}
 
+    def test_by_sample_numbers_channels_within_their_plex(self):
+        # An iTRAQ4 and a TMT6 run, with the channel numbers of an OpenMS design:
+        # ITRAQ117 is channel 4 of iTRAQ4 and TMT131 channel 6 of TMT6.
+        pg = pd.DataFrame(
+            {
+                "run": ["r1", "r1", "r2", "r2"],
+                "label": ["ITRAQ114", "ITRAQ117", "TMT126", "TMT131"],
+                "intensity": [2.0**1, 2.0**2, 2.0**3, 2.0**4],
+            }
+        )
+        file_df = pd.DataFrame(
+            {"Sample": [1, 2, 3, 4], "Run": ["r1", "r1", "r2", "r2"], "Label": [1, 4, 1, 6]}
+        )
+
+        _, by_sample = get_protein_intensity(pg, file_df)
+
+        assert by_sample == {
+            "Sample 1": [1.0], "Sample 2": [2.0], "Sample 3": [3.0], "Sample 4": [4.0]
+        }
+
     def test_by_run_only_without_design(self):
         by_run, by_sample = get_protein_intensity(_pg_df(), pd.DataFrame())
         assert set(by_run) == {"r1", "r2"}

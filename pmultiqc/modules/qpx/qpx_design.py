@@ -18,6 +18,7 @@ from __future__ import absolute_import
 import re
 
 import pandas as pd
+from sdrf_pipelines.converters.channel_map import CHANNEL_MAP
 
 from pmultiqc.modules.common.common_utils import file_prefix
 from pmultiqc.modules.common.logging import get_logger
@@ -25,15 +26,10 @@ from pmultiqc.modules.common.logging import get_logger
 
 log = get_logger("pmultiqc.modules.qpx.qpx_design")
 
-# Isobaric channel -> numeric label, matching the ordering used elsewhere in pmultiqc.
-CHANNEL_TO_LABEL = {
-    "TMT126": 1, "TMT127N": 2, "TMT127C": 3, "TMT128N": 4, "TMT128C": 5,
-    "TMT129N": 6, "TMT129C": 7, "TMT130N": 8, "TMT130C": 9, "TMT131": 10,
-    "TMT131N": 10, "TMT131C": 11, "TMT132N": 12, "TMT132C": 13, "TMT133N": 14,
-    "TMT133C": 15, "TMT134N": 16, "TMT134C": 17, "TMT135N": 18,
-    "ITRAQ113": 1, "ITRAQ114": 2, "ITRAQ115": 3, "ITRAQ116": 4,
-    "ITRAQ117": 5, "ITRAQ118": 6, "ITRAQ119": 7, "ITRAQ121": 8,
-}
+# Reagent family ("tmt", "itraq", "silac", ...) and channels of each plex of the sdrf-pipelines
+# channel map, whose labels are the quantms.io label vocabulary.
+_PLEXES = [(re.match(r"[a-z]+", plex).group(), channels) for plex, channels in CHANNEL_MAP.items()]
+_FAMILY = {label: family for family, channels in _PLEXES for label in channels}
 
 # Sample characteristics that never distinguish samples, so are never a Condition.
 _NON_CONDITION_COLUMNS = {"sample_accession", "sample_description"}
@@ -67,7 +63,9 @@ def build_design_from_parquet(run_df, sample_df_raw):
         filename = getattr(run, "file_name", None) or run_file_name
         fraction = _as_int(getattr(run, "fraction", None), default=1)
 
-        for entry in _iter_samples(getattr(run, "samples", None)):
+        entries = list(_iter_samples(getattr(run, "samples", None)))
+        channels = plex_channels(entry.get("label") for entry in entries)
+        for entry in entries:
             accession = entry.get("sample_accession")
             number = sample_numbers.get(accession)
             if number is None:
@@ -82,7 +80,8 @@ def build_design_from_parquet(run_df, sample_df_raw):
                     # form the group, so the sample number stands in for it.
                     "FractionGroup": number,
                     "Fraction": fraction,
-                    "Label": label_number(entry.get("label")),
+                    # A label outside the channel map has no channel number; 1 fills the column.
+                    "Label": channels.get(entry.get("label"), 1),
                     "Sample": number,
                     "Filename": filename,
                     "Run": file_prefix(run_file_name),
@@ -164,17 +163,37 @@ def _number_samples(accessions):
     return {accession: i for i, accession in enumerate(accessions, start=1)}
 
 
-def label_number(label):
-    """Map a quantms.io label ('LFQ', 'TMT126', ...) to its numeric channel."""
-    if label is None:
-        return 1
-    key = str(label).strip().upper().replace("-", "").replace("_", "")
-    if key in CHANNEL_TO_LABEL:
-        return CHANNEL_TO_LABEL[key]
-    if key.isdigit():
-        return int(key)
-    # LFQ (and anything unrecognised) is a single channel.
-    return 1
+def plex_channels(labels):
+    """``{label: channel}`` for the labels of one run, numbered within their plex."""
+    # A channel's number depends on the plex: ITRAQ114 is channel 1 of iTRAQ4 and 2 of
+    # iTRAQ8. As sdrf-pipelines does for each raw file of an OpenMS design, the plex is the
+    # smallest one of the reagent family that holds all the run's labels. A label outside the
+    # channel map has no channel, so its intensities join no sample.
+    labels = {label for label in labels if label in _FAMILY}
+    channels = {}
+    for family in {_FAMILY[label] for label in labels}:
+        members = {label for label in labels if _FAMILY[label] == family}
+        fits = [plex for name, plex in _PLEXES if name == family and members <= plex.keys()]
+        if fits:
+            plex = min(fits, key=len)
+            channels.update({label: plex[label] for label in members})
+    return channels
+
+
+def with_channel_label(df, run, label):
+    """*df* with the design ``Label`` (as str) of the channel in column *label* of each row."""
+    # The plex of each run (column *run*) is found from the labels of that run; a label outside
+    # the channel map gets no Label.
+    pairs = df[[run, label]].dropna().drop_duplicates()
+    mapping = pd.DataFrame(
+        [
+            (name, channel_label, str(channel))
+            for name, group in pairs.groupby(run)
+            for channel_label, channel in plex_channels(group[label]).items()
+        ],
+        columns=[run, label, "Label"],
+    )
+    return df.merge(mapping, on=[run, label], how="left")
 
 
 def _as_int(value, default):
