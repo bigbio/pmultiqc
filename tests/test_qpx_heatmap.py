@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+from multiqc import config
 
 from pmultiqc.modules.qpx.qpx_heatmap import (
     INTENSITY_REFERENCE,
@@ -13,6 +14,7 @@ from pmultiqc.modules.qpx.qpx_heatmap import (
     _variance_scores,
     calculate_qpx_heatmap,
 )
+from pmultiqc.modules.qpx.qpx_io import parse_qpx_parquet
 from pmultiqc.modules.qpx.qpx_quant import (
     create_qpx_protein_table,
     get_protein_intensity,
@@ -194,6 +196,25 @@ class TestProteinQuantTable:
         assert rows["P1"]["A"] == float(np.log10(900.0))
         assert rows["P1"]["B"] == float(np.log10(800.0))
 
+    def test_condition_columns_follow_the_tmt_channel(self):
+        # One TMT run: channel TMT126 is sample 1 (condition A), TMT135N sample 2 (B).
+        pg = pd.DataFrame(
+            {
+                "run": ["r1", "r1"],
+                "anchor_protein": ["P1", "P1"],
+                "label": ["TMT126", "TMT135N"],
+                "intensity": [900.0, 100.0],
+            }
+        )
+        sample_df = pd.DataFrame({"Sample": [1, 2], "Condition": ["A", "B"]})
+        file_df = pd.DataFrame({"Sample": [1, 2], "Run": ["r1", "r1"], "Label": [1, 18]})
+
+        table, _ = create_qpx_protein_table(pg, None, sample_df, file_df)
+
+        row = next(iter(table.values()))
+        assert row["A"] == float(np.log10(900.0))
+        assert row["B"] == float(np.log10(100.0))
+
     def test_returns_none_without_usable_data(self):
         assert create_qpx_protein_table(None, None, None, None) == (None, None)
         assert create_qpx_protein_table(pd.DataFrame(), None, None, None) == (None, None)
@@ -209,6 +230,36 @@ class TestProteinIntensity:
 
         assert set(by_run) == {"r1", "r2"}
         assert set(by_sample) == {"Sample 1", "Sample 2"}
+
+    def test_by_sample_follows_the_tmt_channel(self):
+        pg = pd.DataFrame(
+            {"run": ["r1", "r1"], "label": ["TMT126", "TMT131N"], "intensity": [2.0**20, 2.0**10]}
+        )
+        file_df = pd.DataFrame({"Sample": [1, 2], "Run": ["r1", "r1"], "Label": [1, 10]})
+
+        _, by_sample = get_protein_intensity(pg, file_df)
+
+        assert by_sample == {"Sample 1": [20.0], "Sample 2": [10.0]}
+
+    def test_by_sample_numbers_channels_within_their_plex(self):
+        # An iTRAQ4 and a TMT6 run, with the channel numbers of an OpenMS design:
+        # ITRAQ117 is channel 4 of iTRAQ4 and TMT131 channel 6 of TMT6.
+        pg = pd.DataFrame(
+            {
+                "run": ["r1", "r1", "r2", "r2"],
+                "label": ["ITRAQ114", "ITRAQ117", "TMT126", "TMT131"],
+                "intensity": [2.0**1, 2.0**2, 2.0**3, 2.0**4],
+            }
+        )
+        file_df = pd.DataFrame(
+            {"Sample": [1, 2, 3, 4], "Run": ["r1", "r1", "r2", "r2"], "Label": [1, 4, 1, 6]}
+        )
+
+        _, by_sample = get_protein_intensity(pg, file_df)
+
+        assert by_sample == {
+            "Sample 1": [1.0], "Sample 2": [2.0], "Sample 3": [3.0], "Sample 4": [4.0]
+        }
 
     def test_by_run_only_without_design(self):
         by_run, by_sample = get_protein_intensity(_pg_df(), pd.DataFrame())
@@ -262,3 +313,31 @@ class TestRunStatWithoutModifications:
         assert stat["peptide_num"] == 2
         assert stat["modified_peptide_num"] == 0
         assert data["modified_peps"] == set()
+
+
+class TestPgQuantificationUnits:
+    def test_a_unit_counts_once_per_sample(self, tmp_path, monkeypatch):
+        # Sample 1 has two fractions quantified together, sample 2 one run; both condition A.
+        monkeypatch.setattr(config, "kwargs", {**getattr(config, "kwargs", {}), "remove_decoy": False})
+        path = tmp_path / "pg.parquet"
+        pd.DataFrame(
+            {
+                "pg_accessions": [["P1"], ["P1"]],
+                "anchor_protein": ["P1", "P1"],
+                "grouped_runs": [["s1_f1.mzML", "s1_f2.mzML"], ["s2_f1.mzML"]],
+                "label": ["LFQ", "LFQ"],
+                "intensity": [2.0**6, 2.0**8],
+            }
+        ).to_parquet(path)
+        pg = parse_qpx_parquet(str(path), "pg")
+        sample_df = pd.DataFrame({"Sample": [1, 2], "Condition": ["A", "A"]})
+        file_df = pd.DataFrame(
+            {"Sample": [1, 1, 2], "Run": ["s1_f1", "s1_f2", "s2_f1"], "Label": [1, 1, 1]}
+        )
+
+        by_run, by_sample = get_protein_intensity(pg, file_df)
+        table, _ = create_qpx_protein_table(pg, None, sample_df, file_df)
+
+        assert by_run == {"s1_f1": [6.0], "s1_f2": [6.0], "s2_f1": [8.0]}
+        assert by_sample == {"Sample 1": [6.0], "Sample 2": [8.0]}
+        assert next(iter(table.values()))["A"] == float(np.log10((2.0**6 + 2.0**8) / 2))

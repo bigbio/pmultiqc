@@ -17,8 +17,9 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from sdrf_pipelines.converters.openms.unimod import UnimodDatabase
 
-from pmultiqc.modules.qpx.qpx_utils import _get_enzyme_name, get_pep_intensity
+from pmultiqc.modules.qpx.qpx_utils import _get_enzyme_name, get_pep_intensity, get_unimod_mod_qpx
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,14 @@ class TestEnzymeName:
 
         assert _first_enzyme_value([]) is None
         assert _first_enzyme_value("") is None
+
+
+class TestUnimodModNames:
+    def test_names_do_not_depend_on_the_order_of_the_modifications(self):
+        unimod = UnimodDatabase()
+        mods = [{"accession": "UNIMOD:35"}, {"accession": "UNIMOD:21"}]
+        assert get_unimod_mod_qpx(mods, unimod) == "Oxidation,Phospho"
+        assert get_unimod_mod_qpx(mods[::-1], unimod) == "Oxidation,Phospho"
 
 
 class TestPepIntensitySdrfMerge:

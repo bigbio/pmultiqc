@@ -9,6 +9,7 @@ from pmultiqc.modules.common.plots.general import (
 from pmultiqc.modules.common.common_utils import (
     cal_miss_cleavages
 )
+from pmultiqc.modules.qpx.qpx_design import with_channel_label
 
 
 # Initialise the module logger via centralized logger
@@ -78,7 +79,9 @@ def get_unimod_mod_qpx(modifis, unimod_data):
         else:
             mod_list.append(acc.upper())
 
-    return ",".join(set(mod_list)) if mod_list else "Unmodified"
+    # Sorted: the order of a set changes with the hash seed and the insertion order, which
+    # would give one peptide several keys and count it more than once.
+    return ",".join(sorted(set(mod_list))) if mod_list else "Unmodified"
 
 
 def get_pep_intensity(pep_table, sdrf_file_df):
@@ -94,14 +97,7 @@ def get_pep_intensity(pep_table, sdrf_file_df):
 
     pep_table = pep_table[pep_table["intensity"] > 0].drop(columns=["intensities"])
 
-    tmt_to_label = {
-        'TMT126': 1, 'TMT127N': 2, 'TMT127C': 3, 'TMT128N': 4, 'TMT128C': 5, 
-        'TMT129N': 6, 'TMT129C': 7, 'TMT130N': 8, 'TMT130C': 9, 'TMT131': 10,
-        'TMT131C': 11, 'TMT132N': 12, 'TMT132C': 13, 'TMT133N': 14, 'TMT133C': 15, 'TMT134N': 16
-    }
-
-    pep_table["Label"] = pep_table["channel"].map(tmt_to_label)
-    pep_table["Label"] = pep_table["Label"].fillna(1).astype(int).astype(str)
+    pep_table = with_channel_label(pep_table, "run", "channel")
 
     if sdrf_file_df.empty:
         log.info("No SDRF found, displaying pep_intensity according to run")

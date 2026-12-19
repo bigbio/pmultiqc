@@ -21,6 +21,7 @@ from pmultiqc.modules.common.plots.general import (
     stat_pep_intensity,
 )
 from pmultiqc.modules.core.section_groups import add_sub_section
+from pmultiqc.modules.qpx.qpx_design import with_channel_label
 
 
 log = get_logger("pmultiqc.modules.qpx.qpx_quant")
@@ -93,7 +94,7 @@ def create_qpx_protein_table(pg_df, feature_df, sample_df, file_df):
             "format": "{:,.2e}",
         }
 
-    condition_columns = _add_condition_intensities(table_dict, df, sample_df, file_df)
+    condition_columns = _add_condition_intensities(table_dict, _per_unit(df), sample_df, file_df)
     for condition in condition_columns:
         headers[condition] = {
             "title": condition,
@@ -208,6 +209,26 @@ def _merge_key(frame, column):
     return out
 
 
+def _per_unit(df):
+    """The pg rows of *df* with each quantity once, under the first run of its unit."""
+    # The fractions of a sample share one quantity, which would otherwise count once per fraction.
+    return df[df["unit_first"]] if "unit_first" in df.columns else df
+
+
+def _join_samples(df, file_df, channel=None):
+    """*df* joined to the design Sample (as str) of each row's run and channel."""
+    # An isobaric run holds one sample per channel. When the rows carry their quantms.io
+    # label in column *channel* and the design has a Label, a row joins only the sample of
+    # its channel; joining on the run alone gives every channel to every sample of the run.
+    keys = ["Run"]
+    if channel is not None and "Label" in file_df.columns:
+        df = with_channel_label(df, "run", channel)
+        file_df = file_df.assign(Label=file_df["Label"].astype(str))
+        keys.append("Label")
+    design = _merge_key(file_df[["Sample", *keys]].drop_duplicates(), "Sample")
+    return df.merge(design, left_on=["run", *keys[1:]], right_on=keys, how="inner")
+
+
 def _add_condition_intensities(table_dict, df, sample_df, file_df):
     """Add a per-condition average intensity column, when a design is available."""
     if sample_df is None or getattr(sample_df, "empty", True):
@@ -221,12 +242,13 @@ def _add_condition_intensities(table_dict, df, sample_df, file_df):
     if not {"Sample", "Run"}.issubset(file_df.columns):
         return []
 
-    run_to_sample = _merge_key(file_df[["Sample", "Run"]].drop_duplicates(), "Sample")
     sample_to_condition = _merge_key(
         sample_df[["Sample", "Condition"]].drop_duplicates(), "Sample"
     )
 
-    merged = df.merge(run_to_sample, left_on="run", right_on="Run", how="inner")
+    channel = "label" if "label" in df.columns else None
+    columns = ["run", "_group_key", "intensity"] + ([channel] if channel else [])
+    merged = _join_samples(df[columns], file_df, channel)
     merged = merged.merge(sample_to_condition, on="Sample", how="inner")
     if merged.empty:
         return []
@@ -256,7 +278,8 @@ def get_protein_intensity(pg_df, sdrf_file_df):
     if "run" not in pg_df.columns or "intensity" not in pg_df.columns:
         return [by_run, by_sample]
 
-    df = pg_df[["run", "intensity"]].copy()
+    channel = "label" if "label" in pg_df.columns else None
+    df = pg_df[[c for c in ("run", "intensity", channel, "unit_first") if c in pg_df.columns]].copy()
     df["intensity"] = pd.to_numeric(df["intensity"], errors="coerce")
     df = df[df["intensity"] > 0]
     if df.empty:
@@ -267,12 +290,7 @@ def get_protein_intensity(pg_df, sdrf_file_df):
 
     if sdrf_file_df is not None and not getattr(sdrf_file_df, "empty", True):
         if {"Sample", "Run"}.issubset(sdrf_file_df.columns):
-            merged = df.merge(
-                right=sdrf_file_df[["Sample", "Run"]].drop_duplicates(),
-                left_on="run",
-                right_on="Run",
-                how="left",
-            ).dropna(subset=["Sample"])
+            merged = _join_samples(_per_unit(df), sdrf_file_df, channel)
 
             for sample, group in merged.groupby("Sample", sort=True):
                 by_sample[f"Sample {str(sample)}"] = stat_pep_intensity(group["intensity"])
@@ -431,14 +449,12 @@ def calculate_intensity_std(feature_df, sample_df, file_df, run_groups=None):
     df = feature_df[["run", "peptidoform", "intensities"]].dropna(subset=["intensities"])
     df = df.explode("intensities").dropna(subset=["intensities"])
     df["intensity"] = pd.to_numeric(df["intensities"].str.get("intensity"), errors="coerce")
-    df = df[df["intensity"] > 0]
+    df["channel"] = df["intensities"].str.get("label")
+    df = df[df["intensity"] > 0].drop(columns=["intensities"])
     if df.empty:
         return {}
 
-    df = df.merge(
-        _merge_key(file_df[["Sample", "Run"]].drop_duplicates(), "Sample"),
-        left_on="run", right_on="Run", how="inner",
-    ).merge(
+    df = _join_samples(df, file_df, "channel").merge(
         _merge_key(sample_df[["Sample", "Condition"]].drop_duplicates(), "Sample"),
         on="Sample", how="inner",
     )
